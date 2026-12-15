@@ -76,12 +76,14 @@ class Client:
             raise FetchError("policy")
         return self.get(url)
 
-    def _read(self, url):
+    def _read(self, url, payload=None):
         remaining = self.end - time.monotonic()
         if remaining < 1:
             raise FetchError("unavailable")
-        with requests.get(
+        method = requests.get if payload is None else requests.post
+        with method(
             url,
+            **({"json": payload} if payload is not None else {}),
             timeout=(min(5, remaining), min(12, remaining)),
             headers={
                 "User-Agent": AGENT
@@ -111,8 +113,14 @@ class Client:
                 ),
             )
 
-    def get(self, url):
+    def get(self, url, *, payload=None):
         host = origin(url)
+        if payload is not None and (
+            self.host != "id.jooble.org"
+            or not url.startswith("https://id.jooble.org/api/")
+            or self.robots is None
+        ):
+            raise FetchError("policy")
         if self.host and host != self.host:
             raise FetchError("policy")
         redirects = 0
@@ -136,7 +144,7 @@ class Client:
                 )
             failure = "unavailable"
             try:
-                r = self._read(url)
+                r = self._read(url, payload)
                 code = r.status_code
                 wait = retry_after(r.headers.get("Retry-After"))
                 if code == 200:
@@ -144,6 +152,8 @@ class Client:
                 if code in (401, 403, 407, 451):
                     raise FetchError("blocked", code, wait)
                 if code in (301, 302, 303, 307, 308):
+                    if payload is not None:
+                        raise FetchError("blocked", code, wait)
                     dest = urljoin(url, r.headers.get("Location", ""))
                     if dest == url or redirects >= 2 or origin(dest) != host or wait:
                         raise FetchError("blocked", code, wait)

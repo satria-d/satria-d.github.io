@@ -11,9 +11,9 @@ from radar.core import clean, match, today
 LIMITS = {
     "LinkedIn": (4, 6),
     "JobStreet": (4, 6),
-    "Glints": (3, 14),
+    "Glints": (3, 18),
     "Kalibrr": (4, 6),
-    "Dealls": (3, 14),
+    "Dealls": (3, 16),
     "Danamon": (3, 10),
     "BCA": (3, 9),
     "BNP Paribas": (4, 6),
@@ -41,7 +41,12 @@ def priority(url, label):
     if re.search(r"\b(?:senior|director|manager|head|lead|supervisor)\b", hint):
         return 3
     if re.search(
-        r"aktuar|actuar|trainee|development program|\bodp\b|credit analyst|analis kredit|risk analyst|wealth management",
+        r"aktuar|actuar|analis kredit|credit analyst|risk analyst|banking|teller bank|bank teller|underwriting",
+        hint,
+    ):
+        return -1
+    if re.search(
+        r"trainee|development program|\bodp\b|credit analyst|analis kredit|risk analyst|wealth management",
         hint,
     ):
         return 0
@@ -124,8 +129,28 @@ def xendit(soup):
         )
 
 
+def danamon(soup):
+    detail = soup.select_one('[itemprop="description"],.jobdescription')
+    if not detail:
+        return
+    place = soup.select_one(
+        '[itemprop="addressLocality"], .jobGeoLocation, .jobLocation, .joblocation, [data-careersite-propertyid="location"]'
+    )
+    location = clean(place.get_text(" ", strip=True)) if place else ""
+    if not location:
+        found = re.search(
+            r"(?:Location|Lokasi)\s*:\s*(.{2,90}?)(?= Company:| Perusahaan:| Job | PT Bank | $)",
+            clean(soup.get_text(" ", strip=True)),
+            re.I,
+        )
+        if found:
+            location = found[1]
+    if location:
+        return "Bank Danamon", location, clean(detail.get_text(" ", strip=True)), {}
+
+
 def employer_job(name, url, soup):
-    parser = {"BCA": bca, "Xendit · Karier": xendit}.get(name)
+    parser = {"Danamon": danamon, "BCA": bca, "Xendit · Karier": xendit}.get(name)
     if not parser:
         return
     result = parser(soup)

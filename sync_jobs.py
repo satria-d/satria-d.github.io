@@ -6,13 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from radar import jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
-from radar.core import merge, now, today, url_of, valid_job
+from radar.core import key, merge, now, today, url_of, valid_job
 from radar.feeds import LEVER, REMOTE, collect_remote
 from radar.http_client import Client, FetchError
 
 
-def collect_one(task, old, offset, prior, at, client=None):
+def collect_one(task, old, offset, prior, at, client=None, jooble_key=None):
     name, feed = task
     start = datetime.fromisoformat(at)
     if name not in MANUAL and prior.get("retryAt"):
@@ -22,7 +23,9 @@ def collect_one(task, old, offset, prior, at, client=None):
         except (ValueError, TypeError):
             pass
     try:
-        if name in REMOTE:
+        if name == jooble.NAME:
+            jobs, info = jooble.search(jooble_key)
+        elif name in REMOTE:
             jobs, info = collect_remote(name, old)
         elif feed:
             jobs, info = collect_feed(*feed, client=client)
@@ -60,6 +63,9 @@ def collect_one(task, old, offset, prior, at, client=None):
                 timespec="seconds"
             ),
         )
+    if name == jooble.NAME and status == "ok":
+        # Six requests per six-hour window, at most three attempts each.
+        info["retryAt"] = (start + timedelta(hours=6)).isoformat()
     return list(accepted.values()), info
 
 
@@ -80,18 +86,26 @@ def coverage(updates, statuses, old):
         and (not j.get("deadline") or j["deadline"] >= day)
     ]
     unique = {url_of(j): j for j in active}
+    groups = {}
+    for job in unique.values():
+        groups.setdefault(key(job), set()).add(job.get("source"))
     by_source = {}
     for row in active:
         by_source.setdefault(row.get("source"), set()).add(url_of(row))
     for info in attempted:
         urls = by_source.get(info.get("source"), set())
-        info.update(activeUrls=len(urls), newUrls=len(urls - known))
+        info.update(
+            activeUrls=len(urls),
+            newUrls=len(urls - known),
+            exclusive=sum(owners == {info.get("source")} for owners in groups.values()),
+        )
     return {
         "attempted": len(attempted),
         "configured": len(automatic),
         "successful": sum(s["status"] == "ok" for s in attempted),
         "activeUrls": len(unique),
         "newUrls": len(unique.keys() - known),
+        "estimatedUnique": len(groups),
         "knownDates": sum(bool(j.get("postedAt")) for j in unique.values()),
         "explicit": sum(
             j.get("experienceEvidence") == "explicit" for j in unique.values()
@@ -116,15 +130,19 @@ def save(path, snapshot):
             tmp.unlink(missing_ok=True)
 
 
-def gather(old, count, prior, feeds_only, at=None):
+def gather(old, count, prior, feeds_only, at=None, jooble_key=None):
     at = at or now()
     lever = [(company + " · Karier", (slug, company)) for slug, company in LEVER]
     tasks = [(name, None) for name in REMOTE]
+    if jooble_key:
+        tasks.append((jooble.NAME, None))
     if not feeds_only:
         tasks.extend((name, None) for name in BOARDS)
 
     def collect(task, client=None):
-        return collect_one(task, old, count * 6, prior.get(task[0], {}), at, client)
+        return collect_one(
+            task, old, count * 6, prior.get(task[0], {}), at, client, jooble_key
+        )
 
     def same_host():
         # All Lever tenants share a host. Serialize them and carry host-wide
@@ -184,7 +202,7 @@ def gather(old, count, prior, feeds_only, at=None):
     return results
 
 
-def run(path, feeds_only=False):
+def run(path, feeds_only=False, jooble_key=None):
     previous = (
         json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"jobs": []}
     )
@@ -201,11 +219,13 @@ def run(path, feeds_only=False):
         for s in (sources if isinstance(sources, list) else [])
         if isinstance(s, dict) and isinstance(s.get("source"), str)
     }
-    results = gather(old, count, prior, feeds_only, at)
+    results = gather(old, count, prior, feeds_only, at, jooble_key)
     updates = [job for jobs, _ in results for job in jobs]
     statuses = [status for _, status in results]
     success = any(
-        (s["status"] == "ok" or s["found"]) and s["source"] != "Himalayas"
+        not s.get("cooldown")
+        and (s["status"] == "ok" or s["found"])
+        and s["source"] != "Himalayas"
         for s in statuses
     )
     if feeds_only:
@@ -217,7 +237,7 @@ def run(path, feeds_only=False):
         "lastSync": at if success else previous.get("lastSync"),
         "sources": statuses,
         "runCount": count + 1,
-        "engine": "python-public-sources-v4",
+        "engine": "python-public-sources-v5",
         "coverage": coverage(updates, statuses, old),
     }
     save(path, snapshot)
@@ -230,7 +250,7 @@ if __name__ == "__main__":
     parser.add_argument("--feeds-only", action="store_true")
     args = parser.parse_args()
     try:
-        run(args.path, args.feeds_only)
+        run(args.path, args.feeds_only, os.environ.pop("JOOBLE_ID_KEY", None))
     except Exception:  # noqa: BLE001 - isolate source failures and suppress sensitive exception text
         raise SystemExit(
             "Sync failed. Check history format and file permissions."

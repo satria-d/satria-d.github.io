@@ -104,6 +104,11 @@ def match(title, description, location):
     title, description, location = (
         clean(x).lower() for x in (title, description, location)
     )
+    if re.search(
+        r"\b(?:closed|ditutup|expired|senior manager|sous chef|restaurant crew|barista)\b",
+        title,
+    ):
+        return None
     if not eligible_location(location) or re.search(
         r"\b(senior|sr|principal|head|director|vp|chief|manager|supervisor|lead|staff engineer)\b",
         title,
@@ -128,6 +133,11 @@ def match(title, description, location):
         r"\b(?:berpengalaman|pengalaman(?: bekerja| kerja)?|work experience|experience)\s*(?:selama|minimum|minimal|min\.?|at least|of)?\s*[:=-]?\s*(\d{1,2})\s*(?:[-–—]\s*\d+)?\s*\+?\s*(?:years?|yrs?|tahun|thn)\b",
         description,
     )
+    if re.search(
+        r"\b(?:min(?:imum)?\.?|at least|lebih dari|more than)\s+(?:three|tiga|four|empat|five|lima)\s+(?:years?|tahun)\b|\b(?:lebih dari|more than|over) 2 (?:years?|tahun) (?:of )?(?:experience|pengalaman)",
+        description,
+    ):
+        return None
     if any(int(n) > 2 for n in exp):
         return None
     entry = bool(
@@ -138,7 +148,7 @@ def match(title, description, location):
     )
     program = bool(
         re.search(
-            r"\b(?:odp|bflp|mdp|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|graduate (?:trainee|programme?)|officer development|management development|credit analyst program|banker[s']? trainee|junior|intern(?:ship)?|magang)\b",
+            r"\b(?:odp|bflp|mdp|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|graduate (?:trainee|programme?)|officer development|management development|credit analyst program|relationship officer program|wealth management program|banker[s']? trainee|junior|intern(?:ship)?|magang)\b",
             title,
         )
     )
@@ -162,7 +172,7 @@ def match(title, description, location):
     ):
         category = "Data & BI"
     elif re.search(
-        r"banking|underwrit|credit operation|financial services|bank operations?|loan processing|credit administration|branch operations?|operasional bank|bank (?:staff|officer)|fund administration|investment analyst|financial planning analyst|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
+        r"banking|relationship officer program|underwrit|credit operation|financial services|bank operations?|loan processing|credit administration|branch operations?|operasional bank|bank (?:staff|officer)|fund administration|investment analyst|financial planning analyst|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
         title,
     ):
         category = "Perbankan"
@@ -208,6 +218,22 @@ def valid_job(job):
             isinstance(job.get(k), str) and job[k].strip() for k in ("title", "company")
         )
         and isinstance(job.get("closed", False), bool)
+        and all(
+            job.get(k) is None or isinstance(job[k], str)
+            for k in (
+                "location",
+                "evidence",
+                "employment",
+                "salary",
+                "source",
+                "category",
+            )
+        )
+        and not (
+            isinstance(job.get("deadline"), str)
+            and isinstance(job.get("postedAt"), str)
+            and job["deadline"] < job["postedAt"]
+        )
         and all(
             job.get(k) is None or sourced_date(job[k]) == job[k]
             for k in ("postedAt", "deadline")
@@ -255,8 +281,14 @@ def merge(previous, updates, timestamp):
         ):
             row["postedAt"] = old["postedAt"]
             row["postedApprox"] = False
+        if (
+            old
+            and old.get("evidence")
+            and (incoming.get("closed") or not incoming.get("evidence"))
+        ):
+            row["evidence"] = old["evidence"]
         row.update(
-            url=old.get("url") or url,
+            url=old.get("url") or incoming["url"],
             firstSeen=old.get("firstSeen") or timestamp,
             lastSeen=timestamp,
             lastVerified=timestamp,

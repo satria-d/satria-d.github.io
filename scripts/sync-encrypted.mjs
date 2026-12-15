@@ -39,6 +39,7 @@ try {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     PYTHONUTF8: '1',
+    JOOBLE_ID_KEY: process.env.JOOBLE_ID_KEY || '',
   };
   const run = spawnSync('python', ['sync_jobs.py', '--path', path], {
     stdio: 'ignore',
@@ -74,7 +75,7 @@ try {
       throw Error();
   }
   const success = data.sources.some(
-    (s) => s.source !== 'Himalayas' && (s.status === 'ok' || s.found > 0),
+    (s) => !s.cooldown && s.source !== 'Himalayas' && (s.status === 'ok' || s.found > 0),
   );
   if (!success) {
     if (

@@ -25,7 +25,9 @@ BOARDS = {
         "https://glints.com/id/explore/data-analyst/in-bandung",
         "https://glints.com/id/explore/data-analyst-fresh-graduate/in-jakarta",
         "https://glints.com/id/find-jobs/loker-management-trainee-program",
-        "https://glints.com/id/site/explore/actuarial-analyst/internship",
+        "https://glints.com/id/explore/aktuaria",
+        "https://glints.com/id/explore/actuarial-analyst/in-dki-jakarta",
+        "https://glints.com/id/find-jobs/loker-teller-bank-bandung",
     ],
     "Kalibrr": [
         "https://www.kalibrr.id/job-board/te/data-analyst",
@@ -147,6 +149,13 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
             "verification": "closed",
             "evidence": "Penutupan dinyatakan secara eksplisit di halaman detail sumber.",
         }
+    if (
+        board == "Glints"
+        and soup.title
+        and re.search(r"\((?:Closed|Ditutup)\)", soup.title.get_text(), re.I)
+    ):
+        # A stale search link cannot change the state of an existing vacancy.
+        return {"skip": "inactive"}
     parsed = employer_job(board, url, soup)
     if parsed and (include_filtered or "match" in parsed):
         return parsed
@@ -292,8 +301,9 @@ def collect_source(name, old, offset, limit=None):
     host = origin(boards[0])
     client.check_policy(boards[0])
     candidates = {}
+    unrecognized = []
     problem = None
-    for board in boards:
+    for board_index, board in enumerate(boards):
         try:
             response = client.get(board)
         except FetchError as err:
@@ -323,8 +333,9 @@ def collect_source(name, old, offset, limit=None):
                     candidates[u] = min(candidates.get(u, 3), rank)
             except (ValueError, FetchError):
                 continue
-        if not recognized and problem is None:
-            problem = FetchError("parse_error")
+        if not recognized:
+            unrecognized.append(board_index)
+            problem = problem or FetchError("parse_error")
     candidates = dict(sorted(candidates.items(), key=lambda x: x[1]))
     lookup = {}
     for row in old:
@@ -343,8 +354,13 @@ def collect_source(name, old, offset, limit=None):
     # Newly discovered URLs do not compete with the same top search results every run.
     new = [url for url in candidates if url not in lookup]
     if new:
-        pos = offset % len(new)
-        new = new[pos:] + new[:pos]
+        # Reserve half of each discovery slice for high-priority openings.
+        # Rotate the rest to avoid starvation behind the same search results.
+        keep = max(1, limit // 4 if active else limit // 2)
+        rotating = new[keep:]
+        if rotating:
+            pos = offset % len(rotating)
+            new = new[:keep] + rotating[pos:] + rotating[:pos]
     reserved = limit // 2 if active else limit
     urls = list(
         dict.fromkeys(new[:reserved] + active + new[reserved:] + list(candidates))
@@ -360,6 +376,8 @@ def collect_source(name, old, offset, limit=None):
             job = parse_detail(
                 url, response.text, lookup.get(url), include_filtered=True, board=name
             )
+            if job and job.get("skip") == "inactive":
+                continue
             if job and valid_job(job):
                 same = url in lookup and all(
                     clean(job.get(k)).casefold() == clean(lookup[url].get(k)).casefold()
@@ -376,7 +394,11 @@ def collect_source(name, old, offset, limit=None):
                 break
         except (ValueError, TypeError, AttributeError, KeyError):
             problem = problem or FetchError("parse_error")
-    return found, {**health(checked, problem), "discovered": len(candidates)}
+    return found, {
+        **health(checked, problem),
+        "discovered": len(candidates),
+        "unrecognized": unrecognized,
+    }
 
 
 def health(checked, problem=None):

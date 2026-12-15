@@ -35,7 +35,7 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python tests/browser.py
-      - name: Inspect permitted public listing formats once
+      - name: Compare public coverage without revisiting denied hosts
         if: github.event_name == 'pull_request' && github.event.number == 1 && github.run_attempt == 1
         run: python -W ignore sample_public.py
   prepare:
@@ -74,6 +74,7 @@ jobs:
         if: github.event_name != 'push'
         env:
           RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
+          JOOBLE_ID_KEY: ${{ secrets.JOOBLE_ID_KEY }}
           RADAR_SEED: ${{ secrets.RADAR_SEED }}
         run: |
           if [ -n "$RADAR_PASSWORD" ]; then
