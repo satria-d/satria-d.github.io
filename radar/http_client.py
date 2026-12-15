@@ -59,7 +59,8 @@ class Body:
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, min_interval=1):
+        self.min_interval = max(1, min_interval)
         self.end = time.monotonic() + 120
         self.robots = None
         self.policy_failed = False
@@ -112,6 +113,8 @@ class Client:
 
     def get(self, url):
         host = origin(url)
+        if self.host and host != self.host:
+            raise FetchError("policy")
         redirects = 0
         retries = 0
         while True:
@@ -127,10 +130,11 @@ class Client:
                 if rate and (not rate.requests or rate.start_time or rate.end_time):
                     raise FetchError("policy")
                 self.next_read = time.monotonic() + max(
-                    1,
+                    self.min_interval,
                     self.robots.crawl_delay(AGENT) or 0,
                     rate.seconds / max(rate.requests, 1) if rate else 0,
                 )
+            failure = "unavailable"
             try:
                 r = self._read(url)
                 code = r.status_code
@@ -150,19 +154,15 @@ class Client:
                     raise FetchError("unavailable", code, wait)
             except requests.exceptions.SSLError:
                 raise FetchError("unavailable") from None
-            except (
-                requests.Timeout,
-                requests.ConnectionError,
-                requests.exceptions.ChunkedEncodingError,
-            ):
-                code, wait = None, 0
+            except requests.Timeout:
+                failure, code, wait = "timeout", None, 0
+            except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+                failure, code, wait = "network", None, 0
             except requests.RequestException:
                 raise FetchError("unavailable") from None
             delay = max(wait, 2**retries + random.uniform(0, 0.5))
             if retries >= 2 or delay > min(8, self.end - time.monotonic()):
-                raise FetchError(
-                    "rate_limited" if code == 429 else "unavailable", code, wait
-                )
+                raise FetchError("rate_limited" if code == 429 else failure, code, wait)
             retries += 1
             time.sleep(delay)
 
@@ -179,4 +179,6 @@ class Client:
             rules = result.text
         self.robots = Protego.parse(rules)
         self.host = origin(board)
-        self.next_read = time.monotonic() + max(1, self.robots.crawl_delay(AGENT) or 0)
+        self.next_read = time.monotonic() + max(
+            self.min_interval, self.robots.crawl_delay(AGENT) or 0
+        )

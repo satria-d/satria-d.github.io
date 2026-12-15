@@ -87,7 +87,7 @@ def sourced_date(value):
 
 
 DOMESTIC = re.compile(
-    r"\b(?:indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|jabodetabek|jawa (?:barat|timur|tengah)|west java|south jakarta|batam|malang|bsd city)\b",
+    r"\b(?:indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|jabodetabek|jawa (?:barat|timur|tengah)|west java|south jakarta|batam|malang|bsd city|cimahi|cikarang|karawang|purwakarta|surakarta|pontianak|samarinda|denpasar|pekanbaru|balikpapan|palembang|padang|lampung|solo|jatinangor|cirebon|banten|sleman)\b",
     re.IGNORECASE,
 )
 GLOBAL = re.compile(
@@ -124,41 +124,45 @@ def match(title, description, location):
         r"(?:minimum(?: of)?|minimal|min\.?|at least|pengalaman(?: kerja)?(?: minimal)?|experience(?: of)?)\s*[:=]?\s*(\d{1,3})\s*(?:[-–—]\s*\d+)?\s*\+?\s*(?:years?|yrs?|tahun)\b",
         description,
     )
+    exp += re.findall(
+        r"\b(?:berpengalaman|pengalaman(?: bekerja| kerja)?|work experience|experience)\s*(?:selama|minimum|minimal|min\.?|at least|of)?\s*[:=-]?\s*(\d{1,2})\s*(?:[-–—]\s*\d+)?\s*\+?\s*(?:years?|yrs?|tahun|thn)\b",
+        description,
+    )
     if any(int(n) > 2 for n in exp):
         return None
     entry = bool(
         re.search(
-            r"\b(?:fresh\s*grad\w*|lulusan baru|recent graduates?|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari)\b",
+            r"\b(?:fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
             description + " " + title,
         )
     )
     program = bool(
         re.search(
-            r"\b(?:odp|bflp|management trainee|graduate (?:trainee|programme?)|officer development|management development|banker[s']? trainee|junior|intern(?:ship)?|magang)\b",
+            r"\b(?:odp|bflp|mdp|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|graduate (?:trainee|programme?)|officer development|management development|credit analyst program|banker[s']? trainee|junior|intern(?:ship)?|magang)\b",
             title,
         )
     )
     if not (entry or program or exp):
         return None
     if re.search(
-        r"\b(?:odp|bflp|management trainee|banker[s\x27]? trainee|graduate programme?|graduate trainee|officer development|management development|wealth management program)\b",
+        r"\b(?:odp|bflp|mdp|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s\x27]? trainee|graduate programme?|graduate trainee|officer development|management development|wealth management program)\b",
         title,
     ):
         category = "MT / ODP"
-    elif re.search(r"actuar|aktuar|underwrit|insurance pricing", title):
+    elif re.search(r"actuar|aktuar|insurance pricing|pricing actuary", title):
         category = "Aktuaria"
     elif re.search(
-        r"risk|risiko|credit analyst|credit reviewer|analis kredit|credit scoring|fraud analyst|credit strategy|credit (?:risk|analysis)|analis risiko",
+        r"\brisk\b|risiko|resiko|credit analyst|credit reviewer|analis kredit|credit scoring|fraud analyst|credit strategy|credit (?:risk|analysis)|analis risiko|credit assessment|credit underwriting|credit review|credit officer|analis kredit",
         title,
     ):
         category = "Risk & Kredit"
     elif re.search(
-        r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
+        r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|data operations?|operations? analyst|analyst data|analyst business|business insights|data quality|data management analyst|mis analyst|reporting (?:officer|staff|specialist)|management information system|data (?:processing|support)|analisa data|analitik data|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
         title,
     ):
         category = "Data & BI"
     elif re.search(
-        r"banking|credit operation|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
+        r"banking|underwrit|credit operation|financial services|bank operations?|loan processing|credit administration|branch operations?|operasional bank|bank (?:staff|officer)|fund administration|investment analyst|financial planning analyst|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
         title,
     ):
         category = "Perbankan"
@@ -235,7 +239,14 @@ def merge(previous, updates, timestamp):
         url = url_of(incoming)
         uid = identity(incoming)
         old = by_url.get(uid, {})
-        row = {**old, **{k: v for k, v in incoming.items() if v is not None}}
+        row = {
+            **old,
+            **{
+                k: v
+                for k, v in incoming.items()
+                if v is not None and (not isinstance(v, str) or v.strip())
+            },
+        }
         # Missing dates are never replaced by discovery dates; exact dates beat approximate ones.
         if (
             old.get("postedAt")

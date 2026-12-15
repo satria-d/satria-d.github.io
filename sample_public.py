@@ -1,39 +1,39 @@
-"""Temporary aggregate diagnostics. No access to production files or credentials."""
-from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urljoin
-import re
+"""One-time read-only validation. Aggregate schema, availability and matches only."""
+from collections import Counter
+from datetime import date
+import json
 from bs4 import BeautifulSoup
-from radar.collect import BOARDS, DETAIL
-from radar.http_client import Client,FetchError,origin
-from radar.core import canonical
+from radar import collect
+from radar.core import key,today,url_of
+from sync_jobs import gather
 
-def check(name):
-    url=BOARDS[name][0]
-    client=Client()
-    phase="policy"
-    try:
-        client.check_policy(url)
-        phase="list"
-        page=client.get(url)
-        soup=BeautifulSoup(page.text,"html.parser")
-        links={}
-        for el in soup.select("a[href]"):
+schema=Counter()
+original=collect.parse_detail
+def validate(url,html,existing,**kw):
+    name=kw["board"]
+    parsed=original(url,html,existing,**kw)
+    if parsed:
+        schema[name,"valid"]+=1
+    else:
+        soup=BeautifulSoup(html,"html.parser")
+        schema[name,"no_record"]+=1
+        for selector in ["h1",".job__location",".job__description","[class*=location]","script[type='application/ld+json']"]:
+            if soup.select_one(selector): schema[name,selector]+=1
+        for tag in soup.select('script[type="application/ld+json"]'):
             try:
-                link=canonical(urljoin(page.url,el["href"]))
-                if origin(link)==origin(url) and (DETAIL.search(link) or "/xendit/jobs/" in link):
-                    links[link]=el
-            except (ValueError,FetchError):pass
-        count=len(links)
-        signal=[len(soup.select(k)) for k in ('a[href]','h1','script[type="application/ld+json"]','iframe[src*="captcha"]','input[type="password"]')]
-        print("SAMPLE",name,"HTML",len(page.text),"links",count,"signals",signal,"jobs",page.text.count("JobPosting"),"target",sum(bool(re.search("data analyst|trainee|risk|aktuar|actuar|credit analyst|business intelligence|officer development|analis",a.get_text(" "),re.I)) for a in links.values()))
-        if count and not any(signal[3:]):
-            phase="detail"
-            item=client.get(next(iter(links)))
-            s=BeautifulSoup(item.text,"html.parser")
-            print("SAMPLE",name,"detail",len(item.text),"posting",item.text.count("JobPosting"),"headings",len(s.select("h1")),"sections",[len(s.select(k)) for k in ('[itemprop="description"]','.jobdescription','.job-description','.job__description','.content-intro','.job-title','.jobTitle','[data-automation="jobAdDetails"]','.description')])
-    except FetchError as err:
-        print("SAMPLE",name,phase,err.state,err.code,round(err.wait))
-    except Exception:
-        print("SAMPLE",name,phase,"invalid")
-with ThreadPoolExecutor(max_workers=4) as pool:
-    list(pool.map(check,list(BOARDS)[:9]))
+                for item in collect.nodes(json.loads(tag.string)):
+                    for k in ("title","url","description","hiringOrganization","jobLocation","datePosted","validThrough"):
+                        if item.get(k):schema[name,k]+=1
+            except Exception: pass
+    return parsed
+collect.parse_detail=validate
+prior={name:{"source":name,"status":"blocked","retryAt":"2026-12-18T00:00:00+00:00"} for name in ("JobStreet","Kalibrr","LinkedIn","BNP Paribas")}
+jobs=[]
+for rows,status in gather([],0,prior,False):
+    records=[r for r in rows if not r.get("closed") and (r.get("deadline") or "9999")>=today().isoformat()]
+    name=status['source']
+    print("SAMPLE",name,status['status'],status.get("http"),"skip",bool(status.get("cooldown")),"links",status.get("discovered"),"checked",status["checked"],"active",len(records),"cities J/B",*[sum(c in r["location"].lower() for r in records) for c in ["jakarta","bandung"]],"dates",sum(bool(r.get("postedAt")) for r in records),"categories",dict(Counter(r["category"] for r in records)),status.get("signals"))
+    jobs.extend(records)
+for name in collect.BOARDS:
+    print("SAMPLE schema",name,{k:n for (s,k),n in schema.items() if s==name})
+print("SAMPLE totals",len(jobs),len({url_of(r) for r in jobs}),len({key(r) for r in jobs}),dict(Counter(r["category"] for r in jobs)),dict(Counter(r.get("experienceEvidence") for r in jobs)),sum(bool(r.get("postedAt")) for r in jobs),sum(bool(r.get("postedAt")) and 0<=(today()-date.fromisoformat(r["postedAt"])).days<7 for r in jobs))

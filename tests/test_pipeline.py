@@ -34,8 +34,11 @@ def reply(code=200, body="", **headers):
 class HTTP(unittest.TestCase):
     def test_manual_and_jobstreet_403(self):
         with patch("requests.get", return_value=reply(403)) as get:
-            for name in ("JobStreet", "LinkedIn", "Glints"):
-                self.assertEqual(collect_source(name, [JOB], 0)[1]["status"], "manual")
+            with patch("radar.collect.MANUAL", {"JobStreet", "LinkedIn", "Glints"}):
+                for name in ("JobStreet", "LinkedIn", "Glints"):
+                    self.assertEqual(
+                        collect_source(name, [JOB], 0)[1]["status"], "manual"
+                    )
             get.assert_not_called()
             # Simulate a permitted adapter encountering 403. No real traffic.
             with (

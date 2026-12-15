@@ -31,7 +31,7 @@ def sample(**overrides):
 
 class Feeds(unittest.TestCase):
     def test_only_authorized(self):
-        with patch("requests.get") as get:
+        with patch("requests.get") as get, patch("radar.collect.MANUAL", set(BOARDS)):
             for name in BOARDS:
                 jobs, status = collect_source(name, [], 0)
                 self.assertEqual(jobs, [])
@@ -313,7 +313,7 @@ class Feeds(unittest.TestCase):
         ):
             path = Path(directory) / "fixture.json"
             path.write_text(json.dumps(before))
-            after = run(path)
+            after = run(path, feeds_only=True)
             self.assertEqual(before["jobs"], after["jobs"])
             self.assertEqual(before["lastSync"], after["lastSync"])
             self.assertEqual(after["coverage"]["successful"], 0)

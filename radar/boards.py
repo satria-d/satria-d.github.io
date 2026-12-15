@@ -1,0 +1,149 @@
+"""Source-specific rules for public HTML only. No sessions, forms or internal endpoints."""
+
+import re
+from datetime import date
+from urllib.parse import urlsplit
+
+from radar.core import clean, match, today
+
+# Minimum seconds between requests, maximum details per run.
+# Local ceilings. Never replace stricter site directives or Retry-After.
+LIMITS = {
+    "LinkedIn": (4, 6),
+    "JobStreet": (4, 6),
+    "Glints": (3, 14),
+    "Kalibrr": (4, 6),
+    "Dealls": (3, 14),
+    "Danamon": (3, 10),
+    "BCA": (3, 9),
+    "BNP Paribas": (4, 6),
+    "Xendit · Karier": (3, 8),
+}
+PATHS = {
+    "JobStreet": r"/(?:id/)?job/\d+",
+    "LinkedIn": r"/jobs/view/[^/]+",
+    "Glints": r"/(?:id|sg|vn|my)/(?:en/)?opportunities/(?:jobs|s)/[^/]+/[^/]+",
+    "Kalibrr": r"/(?:[a-z]{2}-[A-Z]{2}/)?c/[^/]+/jobs/\d+(?:/[^/]+)?",
+    "Dealls": r"/(?:en/)?loker/[^/]+~[^/]+",
+    "Danamon": r"/job/[^/]+/\d+",
+    "BCA": r"/candidate/id/career/[^/]+",
+    "BNP Paribas": r"/en/careers/job-offer/[^/]+",
+    "Xendit · Karier": r"/xendit/jobs/\d+",
+}
+
+
+def detail_url(name, url):
+    return bool(re.fullmatch(PATHS[name], urlsplit(url).path.rstrip("/"), re.I))
+
+
+def priority(url, label):
+    hint = clean(label + " " + urlsplit(url).path.replace("-", " ")).lower()
+    if re.search(r"\b(?:senior|director|manager|head|lead|supervisor)\b", hint):
+        return 3
+    if re.search(
+        r"aktuar|actuar|trainee|development program|\bodp\b|credit analyst|analis kredit|risk analyst|wealth management",
+        hint,
+    ):
+        return 0
+    if re.search(
+        r"data (?:analy|operat|management)|business (?:intelligence|analyst)|banking|reporting|analis data|underwrit|credit|risk|fraud|banker|relationship officer",
+        hint,
+    ):
+        return 1
+    return 2
+
+
+MONTHS = "januari februari maret april mei juni juli agustus september oktober november desember".split()
+
+
+def date_id(value):
+    try:
+        day, month, year = value.lower().split()
+        return date(int(year), MONTHS.index(month) + 1, int(day)).isoformat()
+    except ValueError:
+        return None
+
+
+def bca(soup):
+    title = soup.find("h1")
+    if not title:
+        return
+    body = clean(soup.get_text(" ", strip=True))
+    start = body.find(clean(title.get_text(" ", strip=True)))
+    if start < 0:
+        return
+    body = body[start:].split("Karir Lainnya")[0]
+    sections = re.split(
+        r"(Tentang Pekerjaan|Persyaratan|Tahapan Seleksi|Lokasi Tes|Lokasi Penempatan|Informasi Tambahan)",
+        body,
+        flags=re.I,
+    )
+    fields = {}
+    for k, v in zip(sections[1::2], sections[2::2]):
+        fields.setdefault(k.lower(), clean(v))
+    if not fields.get("persyaratan") or not fields.get("tentang pekerjaan"):
+        return
+    location = fields.get("lokasi penempatan", "")
+    if not location or location.lower() == "sesuai lokasi tes":
+        location = "Indonesia · sesuai penempatan BCA"
+    desc = (
+        ("Fresh graduate. " if "fresh graduate" in sections[0].lower() else "")
+        + "Persyaratan: "
+        + fields["persyaratan"]
+        + " Tentang pekerjaan: "
+        + fields["tentang pekerjaan"]
+    )
+    span = re.search(
+        r"(\d{1,2} [a-zA-Z]+ \d{4})\s*[-–—]\s*(\d{1,2} [a-zA-Z]+ \d{4})", sections[0]
+    )
+    dates = {}
+    if span:
+        opening, closing = map(date_id, span.groups())
+        if (
+            not opening
+            or not closing
+            or closing < opening
+            or opening > today().isoformat()
+        ):
+            return
+        dates = {"opensOn": opening, "deadline": closing}
+    return ("BCA", location, desc, dates)
+
+
+def xendit(soup):
+    desc = soup.select_one(".job__description")
+    location = soup.select_one(
+        ".job__location, .job__location div, [data-testid='job-location']"
+    )
+    if desc and location:
+        return (
+            "Xendit",
+            clean(location.get_text(" ", strip=True)),
+            clean(desc.get_text(" ", strip=True)),
+            {},
+        )
+
+
+def employer_job(name, url, soup):
+    parser = {"BCA": bca, "Xendit · Karier": xendit}.get(name)
+    if not parser:
+        return
+    result = parser(soup)
+    if not result or not soup.h1:
+        return
+    company, location, description, dates = result
+    title = clean(soup.h1.get_text(" ", strip=True))
+    if not title or not description or not location:
+        return
+    return dict(
+        url=url,
+        title=title,
+        company=company,
+        source=name,
+        location=location,
+        evidence=description[:3500],
+        closed=False,
+        verification="verified",
+        **dates,
+        **(match(title, description, location) or {}),
+    )
