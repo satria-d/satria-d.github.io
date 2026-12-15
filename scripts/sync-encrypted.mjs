@@ -35,9 +35,11 @@ try {
   const previous = await load();
   if (!Array.isArray(previous.jobs)) throw Error();
   await writeFile(path, JSON.stringify(previous), { mode: 0o600 });
-  const childEnv = { ...process.env };
-  delete childEnv.RADAR_PASSWORD;
-  delete childEnv.RADAR_SEED;
+  const childEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    PYTHONUTF8: '1',
+  };
   const run = spawnSync('python', ['sync_jobs.py', '--path', path], {
     stdio: 'ignore',
     env: childEnv,
@@ -52,6 +54,20 @@ try {
     !data.sources.length
   )
     throw Error();
+  // The merger is append-only. Count checks alone miss replacement or
+  // reordering of an equally sized history after a successful fetch.
+  for (const [i, old] of previous.jobs.entries()) {
+    const next = data.jobs[i];
+    if (!old || typeof old !== 'object' || !old.url) {
+      if (!isDeepStrictEqual(old, next)) throw Error();
+      continue;
+    }
+    if (
+      old.url !== next?.url ||
+      (old.firstSeen && old.firstSeen !== next.firstSeen)
+    )
+      throw Error();
+  }
   const success = data.sources.some((s) => s.status === 'ok' || s.found > 0);
   if (!success) {
     if (
@@ -68,7 +84,9 @@ try {
     const encrypted = await seal(data, password);
     if (!isDeepStrictEqual(await open(encrypted, password), data))
       throw Error();
-    await writeFile(temp, JSON.stringify(encrypted) + '\n', { flag: 'wx' });
+    const serialized = JSON.stringify(encrypted) + '\n';
+    await writeFile(temp, serialized, { flag: 'wx', flush: true });
+    if ((await readFile(temp, 'utf8')) !== serialized) throw Error();
     await rename(temp, target);
   }
   const failed = data.sources.filter(

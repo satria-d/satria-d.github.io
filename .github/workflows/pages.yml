@@ -21,7 +21,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -36,28 +35,35 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python tests/browser.py
-      - name: Measure authorized public feeds once (counts only)
+      - name: Check documented category RSS once
         if: github.event_name == 'pull_request' && github.event.number == 1 && github.run_attempt == 1
-        timeout-minutes: 5
-        run: |
-          git show f12dd9bad06cc9c1306e482a0b44beed8eea25d9:radar/core.py > old_matcher.py
-          python -W ignore coverage_sample.py
+        run: python -W ignore coverage_sample.py --remotive-only
   prepare:
     needs: verify
     outputs:
       artifact_id: ${{ steps.artifact.outputs.artifact_id }}
+      revision: ${{ steps.save.outputs.revision }}
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: github-pages
+    environment:
+      name: github-pages
+      deployment: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop stale runs before collecting
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const {data} = await github.rest.git.getRef({...context.repo,ref:'heads/main'});
+            if (data.object.sha !== context.sha) core.setFailed('Superseded run. Use current main.');
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-          cache: pip
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -73,20 +79,25 @@ jobs:
           if [ -n "$RADAR_PASSWORD" ]; then
             node scripts/sync-encrypted.mjs
           else
-            echo 'Password not configured. Publishing locked shell only.'
+            echo '::error::Missing synchronization credential. Keeping published snapshot.'
+            exit 1
           fi
-      - name: Save encrypted snapshot only
+      - name: Save only the checked encrypted snapshot
+        id: save
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           node scripts/check-pages.mjs
-          if [ -f web/data.enc.json ]; then
-            git config user.name 'radar-karier-bot'
-            git config user.email 'radar-karier-bot@users.noreply.github.com'
-            git add web/data.enc.json
-            if ! git diff --cached --quiet; then
-              git commit -m 'data: encrypted career sync [skip ci]'
-              git push
-            fi
+          git diff --cached --quiet
+          git add -- web/data.enc.json
+          if ! git diff --cached --quiet; then
+            test "${GITHUB_EVENT_NAME}" != push
+            git -c user.name=radar-karier-bot -c user.email=radar-karier-bot@users.noreply.github.com commit -m 'data: encrypted career sync'
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
           fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git diff --exit-code HEAD --quiet -- web/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         id: artifact
         with:
@@ -113,6 +124,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PAGES_ARTIFACT_ID: ${{ needs.prepare.outputs.artifact_id }}
+          EXPECTED_REVISION: ${{ needs.prepare.outputs.revision }}
         with:
           script: |
             const {waitForArtifact} = await import(`${process.env.GITHUB_WORKSPACE}/scripts/pages-artifact.mjs`);
@@ -125,7 +137,8 @@ jobs:
               expectedId: process.env.PAGES_ARTIFACT_ID,
               onRetry: attempt => core.info(`Waiting for Pages artifact visibility (check ${attempt}/6).`),
             });
-            core.info('Uploaded Pages artifact is available.');
+            const {data} = await github.rest.git.getRef({...context.repo,ref:'heads/main'});
+            if (data.object.sha !== process.env.EXPECTED_REVISION) core.setFailed('Stale Pages bundle.');
       - name: Publish encrypted dashboard
         id: deploy
         continue-on-error: true
@@ -139,6 +152,8 @@ jobs:
           script: |
             core.info('Pages deployment failed; retrying the same uploaded artifact in 20 seconds.');
             await new Promise(resolve => setTimeout(resolve, 20000));
+            const {data} = await github.rest.git.getRef({...context.repo,ref:'heads/main'});
+            if (data.object.sha !== '${{ needs.prepare.outputs.revision }}') core.setFailed('Stale Pages retry.');
       - name: Retry encrypted dashboard deployment
         if: ${{ steps.deploy.outcome == 'failure' }}
         id: deploy_retry

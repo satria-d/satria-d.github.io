@@ -219,12 +219,22 @@ def valid_job(job):
 def merge(previous, updates, timestamp):
     # Never silently drop a legacy row, even on canonical URL collisions.
     rows = [dict(j) if isinstance(j, dict) else j for j in previous]
-    by_url = {url_of(j): j for j in rows if url_of(j)}
+
+    # Protect against a recycled link replacing a different historical role.
+    def identity(j):
+        return (
+            url_of(j),
+            clean(j.get("company")).casefold(),
+            clean(j.get("title")).casefold(),
+        )
+
+    by_url = {identity(j): j for j in rows if url_of(j)}
     for incoming in updates:
         if not valid_job(incoming):
             continue
         url = url_of(incoming)
-        old = by_url.get(url, {})
+        uid = identity(incoming)
+        old = by_url.get(uid, {})
         row = {**old, **{k: v for k, v in incoming.items() if v is not None}}
         # Missing dates are never replaced by discovery dates; exact dates beat approximate ones.
         if (
@@ -235,7 +245,7 @@ def merge(previous, updates, timestamp):
             row["postedAt"] = old["postedAt"]
             row["postedApprox"] = False
         row.update(
-            url=url,
+            url=old.get("url") or url,
             firstSeen=old.get("firstSeen") or timestamp,
             lastSeen=timestamp,
             lastVerified=timestamp,
@@ -244,10 +254,10 @@ def merge(previous, updates, timestamp):
             old.update(row)
         else:
             rows.append(row)
-            by_url[url] = row
+            by_url[uid] = row
     # Expiry is based on the source's date, never on fetch failure or absence from a feed.
     for row in rows:
-        if not isinstance(row, dict):
+        if not url_of(row):
             continue
         deadline = sourced_date(row.get("deadline"))
         if deadline and deadline == row["deadline"] and deadline < today().isoformat():
@@ -267,7 +277,7 @@ def key(job):
     city = job.get("location", "").lower()
     if "jakarta" in city:
         city = "jakarta"
-    return re.sub(r"[^a-z0-9]", "", company + ":" + title + ":" + city)
+    return "|".join(re.sub(r"[^a-z0-9]", "", part) for part in (company, title, city))
 
 
 def deduplicate(jobs):
@@ -280,7 +290,10 @@ def deduplicate(jobs):
             groups[k] = dict(j)
         else:
             existing = groups[k]
-            for field in ("salary", "deadline", "postedAt", "employment"):
+            # Never import an expired deadline from another posting.
+            if bool(existing.get("closed")) != bool(j.get("closed")):
+                continue
+            for field in ("salary", "employment"):
                 if not existing.get(field) and j.get(field):
                     existing[field] = j[field]
     return list(groups.values())

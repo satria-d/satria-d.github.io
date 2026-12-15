@@ -21,7 +21,7 @@ LEVER = (
     ("payjoy", "PayJoy"),
 )
 RSS = {
-    "Remotive": "https://remotive.com/feed",
+    "Remotive": "https://remotive.com/remote-jobs/feed/data",
     "We Work Remotely": "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
 }
 JOBICY = "https://jobicy.com/api/jobs"
@@ -48,9 +48,9 @@ def remote_job(name, url, company, title, location, description, posted, **extra
     title, company = text(title), text(company)
     if not eligible_location(location):
         return None
-    location = "Remote · " + clean(location)
+    location = clean(location)
     description = clean(BeautifulSoup(text(description), "html.parser").get_text(" "))
-    fit = match(title, description, location.replace("Remote · ", ""))
+    fit = match(title, description, location)
     if not fit:
         return None
     date = sourced_date(posted)
@@ -59,7 +59,7 @@ def remote_job(name, url, company, title, location, description, posted, **extra
         title=title,
         company=company,
         source=name,
-        location=location,
+        location="Remote · " + location,
         postedAt=date if date and date <= today().isoformat() else None,
         evidence=description[:1800],
         closed=False,

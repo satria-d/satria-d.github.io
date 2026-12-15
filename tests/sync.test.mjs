@@ -21,7 +21,12 @@ test('encrypted boundary survives interruption, bad credentials, truncation and 
   const key = randomUUID(),
     marker = randomUUID();
   const path = join(cwd, 'web/data.enc.json');
-  const previous = { jobs: [{ title: marker }], lastSync: '2026-01-01' };
+  const previous = {
+    jobs: [
+      { title: marker, url: 'https://example.org/1', firstSeen: '2020-01-01' },
+    ],
+    lastSync: '2026-01-01',
+  };
   const original = JSON.stringify(await seal(previous, key));
   await writeFile(path, original);
   async function execute(code, password = key) {
@@ -62,6 +67,10 @@ json.dump(data,open(p,'w'))
     ['sys.exit(1)'],
     ["data['jobs']=[]"],
     ["data['jobs']=[{}]"],
+    [
+      "data['sources']=[{'status':'ok'}];data['jobs'][0]['url']='https://example.org/2'",
+    ],
+    ["data['sources']=[{'status':'ok'}];data['jobs'][0]['firstSeen']='now'"],
   ]) {
     assert.equal(await execute(code, password), 1);
     assert.ok((await readFile(path, 'utf8')) === original);

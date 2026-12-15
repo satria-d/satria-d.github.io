@@ -35,7 +35,14 @@ BOARDS = {
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
     "BNP Paribas": ["https://group.bnpparibas/en/careers/all-job-offers/indonesia"],
 }
-FEEDS = [("GoToGroup", "GoTo Group"), ("amarbank", "Amar Bank")]
+BOARDS.update(
+    {
+        "Xendit · Karier": ["https://job-boards.greenhouse.io/xendit"],
+        "Karirhub": ["https://karirhub.kemnaker.go.id/"],
+        "ITB Career Center": ["https://karir.itb.ac.id/vacancy"],
+        "Cermati": ["https://jobs.smartrecruiters.com/Cermaticom"],
+    }
+)
 DETAIL = re.compile(
     r"/jobs/view/|/job/\d+|/opportunities/(?:jobs|s)/|/jobs/\d+/|/loker/[^/?]+~|/careers/job-offer/|/candidate/id/career/[^/?]+|careers\.danamon\.co\.id/job/"
 )
@@ -44,8 +51,9 @@ CLOSED = re.compile(
     re.IGNORECASE,
 )
 
-# Terms prohibit automatic collection without specific permission.
-MANUAL = {"JobStreet", "LinkedIn", "Glints"}
+# HTML visibility and a permissive robots file alone are insufficient.
+# Only add an exception here after documenting authority in docs/coverage.md.
+MANUAL = frozenset(BOARDS)
 
 
 def nodes(value):
@@ -226,7 +234,14 @@ def parse_detail(url, html, existing=None, *, include_filtered=False):
 
 def collect_source(name, old, offset, limit=12):
     if name in MANUAL:
-        return [], {"status": "manual", "checked": 0, "manualUrls": BOARDS[name]}
+        return [], {
+            "status": "manual",
+            "checked": 0,
+            "manualUrls": BOARDS[name],
+            "reason": "restricted"
+            if name in {"JobStreet", "LinkedIn", "Glints"}
+            else "unconfirmed",
+        }
     client = Client()
     boards = BOARDS[name]
     host = origin(boards[0])

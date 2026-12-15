@@ -6,12 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from radar.collect import BOARDS, FEEDS, MANUAL, collect_feed, collect_source, health
-from radar.core import merge, now, url_of, valid_job
-from radar.http_client import FetchError
+from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
+from radar.core import merge, now, today, url_of, valid_job
+from radar.feeds import LEVER, REMOTE, collect_remote
+from radar.http_client import Client, FetchError
 
 
-def collect_one(task, old, offset, prior, at):
+def collect_one(task, old, offset, prior, at, client=None):
     name, feed = task
     start = datetime.fromisoformat(at)
     if name not in MANUAL and prior.get("retryAt"):
@@ -21,7 +22,12 @@ def collect_one(task, old, offset, prior, at):
         except (ValueError, TypeError):
             pass
     try:
-        jobs, info = collect_feed(*feed) if feed else collect_source(name, old, offset)
+        if name in REMOTE:
+            jobs, info = collect_remote(name, old)
+        elif feed:
+            jobs, info = collect_feed(*feed, client=client)
+        else:
+            jobs, info = collect_source(name, old, offset)
         accepted = {url_of(row): row for row in jobs if valid_job(row)}
         if any(not valid_job(row) for row in jobs) and info["status"] == "ok":
             info["status"] = "parse_error"
@@ -33,6 +39,8 @@ def collect_one(task, old, offset, prior, at):
     status = info["status"]
     wait = info.pop("wait", 0)
     info.update(source=name, found=len(accepted), at=at)
+    if wait:
+        info["retryAfter"] = int(wait) + 1
     if status == "ok":
         info.update(lastSuccess=at, failures=0)
     elif status != "manual":
@@ -41,7 +49,9 @@ def collect_one(task, old, offset, prior, at):
             failures if type(failures) == int and 0 <= failures < 10000 else 0
         )
         base = 24 if status in ("blocked", "policy") else 6
-        delay = max(min(72, base * 2 ** min(failures - 1, 4)) * 3600, wait)
+        delay = max(
+            min(72, base * 2 ** min(failures - 1, 4)) * 3600, info.get("retryAfter", 0)
+        )
         info.update(
             failures=failures,
             lastSuccess=prior.get("lastSuccess"),
@@ -50,6 +60,31 @@ def collect_one(task, old, offset, prior, at):
             ),
         )
     return list(accepted.values()), info
+
+
+def coverage(updates, statuses, old):
+    automatic = [s for s in statuses if s["status"] != "manual"]
+    attempted = [s for s in automatic if not s.get("cooldown")]
+    known = {url_of(j) for j in old}
+    active = [
+        j
+        for j in updates
+        if not j.get("closed")
+        and not j.get("statusChecked")
+        and (not j.get("deadline") or j["deadline"] >= today().isoformat())
+    ]
+    unique = {url_of(j): j for j in active}
+    return {
+        "attempted": len(attempted),
+        "configured": len(automatic),
+        "successful": sum(s["status"] == "ok" for s in attempted),
+        "activeUrls": len(unique),
+        "newUrls": len(unique.keys() - known),
+        "knownDates": sum(bool(j.get("postedAt")) for j in unique.values()),
+        "explicit": sum(
+            j.get("experienceEvidence") == "explicit" for j in unique.values()
+        ),
+    }
 
 
 def save(path, snapshot):
@@ -69,6 +104,73 @@ def save(path, snapshot):
             tmp.unlink(missing_ok=True)
 
 
+def gather(old, count, prior, feeds_only, at=None):
+    at = at or now()
+    lever = [(company + " · Karier", (slug, company)) for slug, company in LEVER]
+    tasks = [(name, None) for name in REMOTE]
+    if not feeds_only:
+        tasks.extend((name, None) for name in BOARDS)
+
+    def collect(task, client=None):
+        return collect_one(task, old, count * 6, prior.get(task[0], {}), at, client)
+
+    def same_host():
+        # All Lever tenants share a host. Serialize them and carry host-wide
+        # denials across both remaining tenants and subsequent runs.
+        client = Client()
+        results = []
+        block = None
+        for name, _ in lever:
+            previous_status = prior.get(name, {})
+            if not previous_status.get("hostPause"):
+                continue
+            try:
+                if datetime.fromisoformat(
+                    previous_status["retryAt"]
+                ) > datetime.fromisoformat(at):
+                    block = previous_status
+                    break
+            except (KeyError, ValueError, TypeError):
+                continue
+        for task in lever:
+            name = task[0]
+            if block:
+                results.append(
+                    (
+                        [],
+                        {
+                            "source": name,
+                            "status": block["status"],
+                            "http": block.get("http"),
+                            "at": prior.get(name, {}).get("at"),
+                            "checked": 0,
+                            "found": 0,
+                            "hostPause": True,
+                            "cooldown": True,
+                            "retryAt": block["retryAt"],
+                            "lastSuccess": prior.get(name, {}).get("lastSuccess"),
+                            "failures": prior.get(name, {}).get("failures", 0),
+                        },
+                    )
+                )
+                continue
+            jobs, status = collect(task, client)
+            results.append((jobs, status))
+            if not status.get("cooldown") and (
+                status["status"] in {"blocked", "rate_limited"}
+                or status.get("retryAfter")
+            ):
+                status["hostPause"] = True
+                block = status
+        return results
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        shared = pool.submit(same_host)
+        other = list(pool.map(collect, tasks))
+        results = shared.result() + other
+    return results
+
+
 def run(path, feeds_only=False):
     previous = (
         json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"jobs": []}
@@ -86,20 +188,9 @@ def run(path, feeds_only=False):
         for s in (sources if isinstance(sources, list) else [])
         if isinstance(s, dict) and isinstance(s.get("source"), str)
     }
-    tasks = [(company + " · Karier", (slug, company)) for slug, company in FEEDS]
-    tasks.append(("Xendit · Karier", ("xendit", "Xendit", True)))
-    if not feeds_only:
-        tasks.extend((name, None) for name in BOARDS)
-    updates = []
-    statuses = []
-
-    def collect(task):
-        return collect_one(task, old, count * 6, prior.get(task[0], {}), at)
-
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for jobs, status in pool.map(collect, tasks):
-            updates.extend(jobs)
-            statuses.append(status)
+    results = gather(old, count, prior, feeds_only, at)
+    updates = [job for jobs, _ in results for job in jobs]
+    statuses = [status for _, status in results]
     success = any(s["status"] == "ok" or s["found"] for s in statuses)
     if feeds_only:
         statuses.extend(v for k, v in prior.items() if k in BOARDS)
@@ -110,7 +201,8 @@ def run(path, feeds_only=False):
         "lastSync": at if success else previous.get("lastSync"),
         "sources": statuses,
         "runCount": count + 1,
-        "engine": "python-public-sources-v2",
+        "engine": "python-public-sources-v3",
+        "coverage": coverage(updates, statuses, old),
     }
     save(path, snapshot)
     return snapshot

@@ -1,61 +1,38 @@
-"""One-shot comparison with PR's original matcher on the exact same public responses."""
-from radar import feeds, collect
-from radar.core import eligible_location, key, valid_job, today
-from radar.http_client import Client,FetchError
-import old_matcher
-from collections import Counter
-from defusedxml import ElementTree
+"""Reproducible coverage check without any production history or credentials."""
 
-baseline=[]
-current=[]
-client=Client()
-for idx,(slug,company) in enumerate(feeds.LEVER):
-    try:
-        payload=client.for_feed("https://api.lever.co/v0/postings/"+slug+"?mode=json").json()
-        if not isinstance(payload,list):raise ValueError
-        relevant=[]
-        legacy=[]
-        bad=0
-        local=0
-        for post in payload:
-            try:
-                cat=post.get("categories") or {}
-                loc=" / ".join(cat.get("allLocations") or []) or cat.get("location","")
-                local+=int(eligible_location(loc) or post.get("country")=="ID")
-                job=collect.feed_job(post,slug,company,False)
-                if valid_job(job):relevant.append(job)
-                if idx<2:
-                    compare=dict(post,country=None)
-                    normal=collect.match
-                    try:
-                        collect.match=old_matcher.match
-                        prior=collect.feed_job(compare,slug,company,False)
-                    finally:collect.match=normal
-                    if valid_job(prior):legacy.append(prior)
-            except Exception:bad+=1
-        baseline+=legacy
-        current+=relevant
-        print("SAMPLE",slug,len(payload),local,len(relevant),len(legacy),bad)
-    except FetchError as err:
-        print("SAMPLE",slug,err.state,err.code)
-        if err.state in ('rate_limited','blocked','policy') or err.wait or client.robots is None:break
-    except Exception:
-        print("SAMPLE",slug,"invalid")
-orig=Client.for_feed
-def with_schema(self,url):
-    result=orig(self,url)
-    if url in feeds.RSS.values():
-        records=ElementTree.fromstring(result.text,forbid_dtd=True).findall('./channel/item')
-        fields=['title','region','location','candidate_required_location','company','company_name','companyName','creator','pubDate']
-        print("SAMPLE rss",len(records),{k:sum(any(n.tag.split('}')[-1]==k for n in item) for item in records) for k in fields},sum(': ' in str(item.findtext('title')) for item in records))
-    return result
-Client.for_feed=with_schema
-for name in feeds.REMOTE:
-    try:
-        jobs,status=feeds.collect_remote(name,[])
-        print("SAMPLE",name,status["status"],status.get("http"),status['checked'],len(jobs))
-        current+=jobs
-    except Exception:
-        print("SAMPLE",name,"invalid")
-for name,jobs in [('prior',baseline),('next',current)]:
-    print("SAMPLE",name,len(jobs),len({j['url'] for j in jobs}),len({key(j) for j in jobs}),sum(bool(j.get('postedAt')) for j in jobs),sum("jakarta" in j["location"].lower() for j in jobs),sum("bandung" in j["location"].lower() for j in jobs),Counter(j["category"] for j in jobs),Counter(j.get('experienceEvidence') for j in jobs))
+import argparse
+from collections import Counter
+
+from radar.core import key, url_of
+from radar.feeds import collect_remote
+from sync_jobs import gather
+
+
+def report(results):
+    records = []
+    for jobs, s in results:
+        if s["status"] == "manual":
+            continue
+        print(
+            "COVERAGE", s["source"], s["status"], s.get("http"), s["checked"], len(jobs)
+        )
+        records.extend(j for j in jobs if not j.get("closed"))
+    print(
+        "COVERAGE active, URLs, estimated unique, known dates",
+        len(records),
+        len({url_of(j) for j in records}),
+        len({key(j) for j in records}),
+        sum(bool(j.get("postedAt")) for j in records),
+    )
+    print("COVERAGE breakdown", dict(Counter(j["category"] for j in records)))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--remotive-only", action="store_true")
+    args = parser.parse_args()
+    if args.remotive_only:
+        jobs, s = collect_remote("Remotive", [])
+        report([(jobs, {**s, "source": "Remotive"})])
+    else:
+        report(gather([], 0, {}, True))

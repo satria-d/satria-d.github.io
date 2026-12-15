@@ -107,6 +107,8 @@ class HTTP(unittest.TestCase):
         ):
             self.assertEqual(Client().get(URL).status_code, 200)
 
+    @patch("sync_jobs.MANUAL", set())
+    @patch("radar.collect.MANUAL", set())
     def test_robots(self):
         with patch(
             "requests.get", return_value=reply(200, "User-agent: *\nDisallow: /")
@@ -115,6 +117,8 @@ class HTTP(unittest.TestCase):
                 collect_source("BCA", [], 0)
             get.assert_called_once()
 
+    @patch("sync_jobs.MANUAL", set())
+    @patch("radar.collect.MANUAL", set())
     def test_parse_or_empty(self):
         for body, status in [("no jobs found", "ok"), ("<div></div>", "parse_error")]:
             with patch.object(Client, "get", side_effect=[reply(), reply(200, body)]):
@@ -138,6 +142,10 @@ class HTTP(unittest.TestCase):
             )
 
 
+@patch(
+    "sync_jobs.collect_remote",
+    new=lambda *args: ([], {"status": "unavailable", "checked": 0}),
+)
 class History(unittest.TestCase):
     def test_expiry_and_ambiguous_page(self):
         for html in (
@@ -199,7 +207,9 @@ class History(unittest.TestCase):
         self.assertNotIn("do not log", self.path.read_text())
         self.assertTrue(all(s["status"] != "ok" for s in result["sources"]))
         run(self.path)
-        self.assertEqual(feed.call_count, 3)
+        from radar.feeds import LEVER
+
+        self.assertEqual(feed.call_count, len(LEVER))
 
     @patch("sync_jobs.collect_source", side_effect=FetchError("blocked", 403))
     @patch("sync_jobs.collect_feed")
@@ -238,6 +248,8 @@ class SourceRegression(unittest.TestCase):
         self.assertIsNone(sourced_date("2020-01-01invalid"))
         self.assertIsNone(sourced_date("2026-02-29"))
 
+    @patch("sync_jobs.MANUAL", set())
+    @patch("radar.collect.MANUAL", set())
     def test_verified_detail_and_blocked_next(self):
         board = '<main><a href="/candidate/id/career/1">1</a><a href="/candidate/id/career/2">2</a><a href="/candidate/id/career/3">3</a></main>'
         detail = (
@@ -273,6 +285,10 @@ class SourceRegression(unittest.TestCase):
             )
             self.assertEqual(get.call_count, 4)
 
+    @patch(
+        "sync_jobs.collect_remote",
+        new=lambda *args: ([], {"status": "ok", "checked": 0}),
+    )
     def test_single_failed_source_with_healthy_feed(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "jobs.json"
