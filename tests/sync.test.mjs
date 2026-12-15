@@ -20,6 +20,7 @@ test('encrypted boundary survives interruption, bad credentials, truncation and 
   await mkdir(join(cwd, 'web'));
   const key = randomUUID(),
     marker = randomUUID(),
+    mailMarker = randomUUID(),
     apiMarker = randomUUID();
   const path = join(cwd, 'web/data.enc.json');
   const previous = {
@@ -56,11 +57,12 @@ json.dump(data,open(p,'w'))
           RADAR_PASSWORD: password,
           RADAR_SEED: marker,
           JOOBLE_ID_KEY: apiMarker,
+          RADAR_ALERT_APP_PASSWORD: mailMarker,
           TMPDIR: cwd,
         },
       },
     );
-    for (const secret of [key, marker, password, apiMarker])
+    for (const secret of [key, marker, password, apiMarker, mailMarker])
       assert.ok(!(result.stdout + result.stderr).includes(secret));
     assert.deepEqual((await readdir(cwd)).sort(), ['sync_jobs.py', 'web']);
     assert.deepEqual(await readdir(join(cwd, 'web')), ['data.enc.json']);
@@ -70,6 +72,7 @@ json.dump(data,open(p,'w'))
     ['', randomUUID()],
     ['sys.exit(1)'],
     ["data['unexpected']=os.environ.get('JOOBLE_ID_KEY')"],
+    ["data['unexpected']=os.environ.get('RADAR_ALERT_APP_PASSWORD')"],
     ["data['jobs']=[]"],
     ["data['jobs']=[{}]"],
     [

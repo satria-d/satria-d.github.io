@@ -801,6 +801,8 @@ export function card(j) {
         'verification',
       ),
     );
+  if (['LinkedIn', 'JobStreet'].includes(j.via))
+    article.append(el('small', 'Notifikasi dari ' + j.via, 'verification'));
   if (sourcesOf(j).includes('YubHub')) {
     const credit = el('small', null, 'verification');
     credit.append(

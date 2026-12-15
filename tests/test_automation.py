@@ -294,7 +294,7 @@ class Jooble(unittest.TestCase):
             rows, info = collect_one(
                 (jooble.NAME, None), [], 0, {}, now(), jooble_key="fixture_key"
             )
-            self.assertEqual((len(rows), info["status"], post.call_count), (1, "ok", 6))
+            self.assertEqual((len(rows), info["status"], post.call_count), (1, "ok", 8))
             self.assertFalse(post.call_args.kwargs["allow_redirects"])
             self.assertNotIn("fixture_key", str(rows) + str(info))
             self.assertTrue(
@@ -302,7 +302,7 @@ class Jooble(unittest.TestCase):
                     (jooble.NAME, None), [], 0, info, now(), jooble_key="fixture_key"
                 )[1]["cooldown"]
             )
-            self.assertEqual(post.call_count, 6)
+            self.assertEqual(post.call_count, 8)
 
     def test_no_redirect_or_echo(self):
         for response in [

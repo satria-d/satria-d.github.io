@@ -74,6 +74,8 @@ jobs:
         if: github.event_name != 'push'
         env:
           RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
+          RADAR_ALERT_USER: ${{ secrets.RADAR_ALERT_USER }}
+          RADAR_ALERT_APP_PASSWORD: ${{ secrets.RADAR_ALERT_APP_PASSWORD }}
           JOOBLE_ID_KEY: ${{ secrets.JOOBLE_ID_KEY }}
           RADAR_SEED: ${{ secrets.RADAR_SEED }}
         run: |

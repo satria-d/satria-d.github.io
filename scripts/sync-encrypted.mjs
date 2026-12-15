@@ -39,6 +39,8 @@ try {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     PYTHONUTF8: '1',
+    RADAR_ALERT_USER: process.env.RADAR_ALERT_USER || '',
+    RADAR_ALERT_APP_PASSWORD: process.env.RADAR_ALERT_APP_PASSWORD || '',
     JOOBLE_ID_KEY: process.env.JOOBLE_ID_KEY || '',
   };
   const run = spawnSync('python', ['sync_jobs.py', '--path', path], {
@@ -49,8 +51,11 @@ try {
   if (run.status !== 0) throw Error();
   const plain = await readFile(path, 'utf8');
   if (
-    process.env.JOOBLE_ID_KEY?.length >= 8 &&
-    plain.includes(process.env.JOOBLE_ID_KEY)
+    [
+      childEnv.JOOBLE_ID_KEY,
+      childEnv.RADAR_ALERT_USER,
+      childEnv.RADAR_ALERT_APP_PASSWORD,
+    ].some((value) => value.length >= 8 && plain.includes(value))
   )
     throw Error();
   const data = JSON.parse(plain);

@@ -32,18 +32,23 @@ from radar.http_client import Client, FetchError, origin
 BOARDS = {
     "LinkedIn": [
         "https://www.linkedin.com/jobs/search/?keywords=data%20analyst%20fresh%20graduate&location=Indonesia&f_E=1%2C2&start=0",
+        "https://www.linkedin.com/jobs/search/?keywords=actuarial&location=Indonesia&f_E=1%2C2&start=0",
         "https://www.linkedin.com/jobs/search/?keywords=graduate%20banking&location=Indonesia&f_E=1%2C2&start=0",
     ],
     "JobStreet": [
         "https://id.jobstreet.com/data-analyst-fresh-graduate-jobs/in-Jakarta",
         "https://id.jobstreet.com/data-analyst-jobs/in-Bandung-West-Java",
         "https://id.jobstreet.com/aktuaria-jobs/in-Jakarta",
+        "https://id.jobstreet.com/actuarial-jobs/in-Indonesia",
     ],
     "Glints": [
         "https://glints.com/id/explore/data-analyst/in-bandung",
         "https://glints.com/id/explore/data-analyst-fresh-graduate/in-jakarta",
         "https://glints.com/id/find-jobs/loker-management-trainee-program",
         "https://glints.com/id/explore/aktuaria",
+        "https://glints.com/id/site/explore/aktuaria-asuransi/in-dki-jakarta",
+        "https://glints.com/id/find-jobs/loker-actuary",
+        "https://glints.com/id/site/explore/underwriting/in-dki-jakarta",
         "https://glints.com/id/explore/actuarial-analyst/in-dki-jakarta",
         "https://glints.com/id/find-jobs/loker-teller-bank-bandung",
         "https://glints.com/id/site/explore/underwriting/full-time",
@@ -356,7 +361,7 @@ def collect_source(name, old, offset, limit=None):
     labels = {}
     summaries = {}
     if name in {"Glints", "Dealls"}:
-        client.end = time.monotonic() + 175
+        client.end = time.monotonic() + 190
     host = origin(boards[0])
     client.check_policy(boards[0])
     candidates = {}

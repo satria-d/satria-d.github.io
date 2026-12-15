@@ -1,14 +1,12 @@
 """Licensed search results and employer feeds. Never follow a supplied application URL."""
 
-import re
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from radar.collect import health
-from radar.core import DOMESTIC, canonical, clean, match, sourced_date, today
+from radar.core import DOMESTIC, canonical, clean, match
 from radar.http_client import Client, FetchError
 
 YUB = "YubHub"
-HOURLY = "Jobs Every Hour"
 QUERIES = (
     "actuarial",
     "risk",
@@ -21,20 +19,10 @@ QUERIES = (
     "treasury",
     "insurance",
 )
-CHANNELS = (
-    "locations/indonesia",
-    "companies/manulife",
-    "companies/aia",
-    "companies/prudential",
-    "companies/sun-life",
-    "companies/wtw",
-    "companies/mufg",
-    "companies/moladin",
-    "companies/kredivo",
-)
 
 
 def listing(source, row):
+    posted = None
     if not isinstance(row, dict) or not isinstance(row.get("location"), str):
         raise ValueError
     location = clean(row["location"])
@@ -45,36 +33,24 @@ def listing(source, row):
     ):
         raise ValueError
     title, company = clean(row["title"]), clean(row["company"])
-    if source == YUB:
-        level = clean(row.get("experience_level")).lower()
-        if level in {"senior", "executive", "mid", "mid-level", "director"}:
-            return
-        desc = (
-            "Entry-level"
-            if level
-            in {
-                "entry",
-                "entry-level",
-                "entry level",
-                "junior",
-                "intern",
-                "internship",
-                "graduate",
-            }
-            else ""
-        )
-        url = canonical(row["source_url"])
-        posted = None
-    else:
-        url = canonical(row["url"])
-        if urlsplit(url).hostname != "jobseveryhour.com" or not re.fullmatch(
-            r"/job/[\w-]+", urlsplit(url).path
-        ):
-            raise ValueError
-        posted = sourced_date(row.get("posted"))
-        if row.get("posted") and (not posted or posted > today().isoformat()):
-            raise ValueError
-        desc = ""
+    level = clean(row.get("experience_level")).lower()
+    if level in {"senior", "executive", "mid", "mid-level", "director"}:
+        return
+    desc = (
+        "Entry-level"
+        if level
+        in {
+            "entry",
+            "entry-level",
+            "entry level",
+            "junior",
+            "intern",
+            "internship",
+            "graduate",
+        }
+        else ""
+    )
+    url = canonical(row["source_url"])
     fit = match(title, desc, location)
     if fit:
         return dict(
@@ -90,17 +66,12 @@ def listing(source, row):
         )
 
 
-def search(name):
-    if name == YUB:
-        urls = [
-            "https://api.yubhub.co/search?"
-            + urlencode(dict(q=q, city="jakarta", perPage=30))
-            for q in QUERIES
-        ]
-    else:
-        urls = [
-            "https://jobseveryhour.com/api/v1/" + path + ".json" for path in CHANNELS
-        ]
+def search():
+    urls = [
+        "https://api.yubhub.co/search?"
+        + urlencode(dict(q=q, city="jakarta", perPage=30))
+        for q in QUERIES
+    ]
     client = Client(4)
     results = {}
     checked = 0
@@ -109,8 +80,8 @@ def search(name):
     for index, url in enumerate(urls):
         try:
             data = client.for_feed(url).json()
-            payload = data["data"] if name == YUB else data
-            if name == YUB and not payload.get("filters", {}).get("city"):
+            payload = data["data"]
+            if not payload.get("filters", {}).get("city"):
                 raise ValueError
             posts = payload["jobs"]
             if not isinstance(posts, list):
@@ -118,7 +89,7 @@ def search(name):
             for row in posts:
                 checked += 1
                 try:
-                    job = listing(name, row)
+                    job = listing(YUB, row)
                     if job:
                         results[job["url"]] = job
                 except (TypeError, KeyError, ValueError, AttributeError):

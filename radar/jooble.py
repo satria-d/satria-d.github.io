@@ -13,10 +13,12 @@ NAME = "Jooble Indonesia"
 SEARCHES = (
     ("data analyst, business intelligence, business analyst", "Bandung"),
     ("management trainee, officer development program", "Indonesia"),
-    ("actuarial, aktuaria", "Indonesia"),
+    ("actuarial, actuary, aktuaria, aktuaris", "Indonesia"),
     ("risk analyst, credit analyst, analis kredit", "Indonesia"),
     ("data operations, reporting analyst, data analyst", "Jakarta"),
     ("banking, bank operations, teller", "Bandung"),
+    ("underwriting, insurance pricing, reserving, actuarial valuation", "Indonesia"),
+    ("treasury, asset liability management, graduate banking, ODP", "Indonesia"),
 )
 
 

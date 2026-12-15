@@ -100,6 +100,17 @@ def eligible_location(location):
     return bool(DOMESTIC.search(clean(location)) or GLOBAL.fullmatch(clean(location)))
 
 
+NUMBERS = {
+    word: str(i)
+    for lang in (
+        "one two three four five six seven eight nine ten",
+        "satu dua tiga empat lima enam tujuh delapan sembilan sepuluh",
+    )
+    for i, word in enumerate(lang.split(), 1)
+}
+DURATION = re.compile(
+    r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
+)
 PROGRAM = re.compile(
     r"\b(?:odp|bflp|mdp|mt|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
 )
@@ -149,7 +160,7 @@ def finance_category(title, description=""):
         ):
             return "Risk & Kredit"
     if re.search(
-        r"\b(?:alm|asset (?:and )?liabilit(?:y|ies) management|treasury|tresuri|tresuri bank|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
+        r"\b(?:alm|asset (?:and )?liabilit(?:y|ies) management|treasury|tresuri|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
         title,
     ):
         return "Perbankan"
@@ -186,6 +197,12 @@ def match(title, description, location):
         title,
     ) and not PROGRAM.search(title):
         return None
+    # Normalize only spelled-out durations, never ages or numbered degrees.
+    description = re.sub(
+        DURATION,
+        lambda m: NUMBERS[m[0]],
+        description,
+    )
     # Read the lower end of a range once. Avoid treating a degree duration,
     # company age or a maximum age as a required employment minimum.
     exp = re.findall(
@@ -201,7 +218,7 @@ def match(title, description, location):
         description,
     )
     if re.search(
-        r"\b(?:min(?:imum)?\.?|at least|lebih dari|more than)\s+(?:three|tiga|four|empat|five|lima)\s+(?:years?|tahun)\b|\b(?:lebih dari|more than|over) 2 (?:years?|tahun) (?:of )?(?:experience|pengalaman)",
+        r"\b(?:lebih dari|more than|over) 2 (?:years?|tahun) (?:of )?(?:relevant )?(?:experience|pengalaman)",
         description,
     ):
         return None

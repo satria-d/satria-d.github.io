@@ -182,3 +182,35 @@ test('Greater Jakarta excludes Bandung, malformed timestamps do not close jobs',
   assert.equal(filterJobs(rows, { location: 'Jabodetabek' }, now).length, 3);
   assert.equal(rows.filter((j) => j.closed).length, 0);
 });
+test('Financial cross-posts keep separate specialties and multi-city postings', () => {
+  const first = {
+    ...sample[0],
+    company: 'PT. Sample (Persero) Tbk',
+    title: 'Actuarial Analyst',
+    location: 'Jakarta Selatan',
+    source: 'Kalibrr',
+    url: 'https://example.org/a',
+  };
+  const other = {
+    ...first,
+    company: 'Sample',
+    location: 'DKI Jakarta, Indonesia',
+    source: 'Glints',
+    url: 'https://example.org/b',
+  };
+  const result = normalized(
+    [
+      first,
+      other,
+      { ...other, location: 'Jakarta / Bandung', url: 'https://example.org/c' },
+      {
+        ...other,
+        title: 'Actuarial Analyst (Reserving)',
+        url: 'https://example.org/d',
+      },
+    ],
+    now,
+  );
+  assert.equal(result.length, 3);
+  assert.equal(result[0].links.length, 2);
+});
