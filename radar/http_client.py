@@ -88,7 +88,9 @@ class Client:
             headers={
                 "User-Agent": AGENT
                 + "/1.0 (personal career tracker; public pages only)",
-                "Accept": "application/json, text/event-stream" if url=="https://jobseveryhour.com/mcp" else "application/json,text/html,text/plain",
+                "Accept": "application/json, text/event-stream"
+                if url == "https://jobseveryhour.com/mcp"
+                else "application/json,text/html,text/plain",
             },
             allow_redirects=False,
             stream=True,
@@ -117,9 +119,18 @@ class Client:
         host = origin(url)
         if payload is not None and (
             not (
-                self.host=="id.jooble.org" and url.startswith("https://id.jooble.org/api/")
-                or self.host=="jobseveryhour.com" and url=="https://jobseveryhour.com/mcp" and isinstance(payload,dict)
-                and payload.get("method") in {"initialize","notifications/initialized","tools/list"}
+                self.host == "id.jooble.org"
+                and url.startswith("https://id.jooble.org/api/")
+                or self.host == "jobseveryhour.com"
+                and url == "https://jobseveryhour.com/mcp"
+                and isinstance(payload, dict)
+                and (
+                    payload.get("method")
+                    in {"initialize", "notifications/initialized", "tools/list"}
+                    or payload.get("method") == "tools/call"
+                    and isinstance(payload.get("params"), dict)
+                    and payload["params"].get("name") in {"search_jobs", "get_job"}
+                )
             )
             or self.robots is None
         ):
