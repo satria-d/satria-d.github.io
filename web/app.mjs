@@ -170,6 +170,9 @@ function lock() {
   $('source').options[0].value = '';
   for (const k of ['total', 'week', 'due']) $(k).textContent = '0';
   $('last-sync').textContent = '';
+  $('coverage').replaceChildren();
+  $('coverage').hidden = true;
+  $('sync-dot').classList.remove('online');
   $('last-attempt').textContent = '';
   $('updated').textContent = 'Belum tersinkron';
   $('password').value = '';
@@ -274,7 +277,9 @@ $('unlock').addEventListener('submit', async (e) => {
   }
 });
 function summary() {
-  const automatic = snapshot.sources.filter((s) => s.status !== 'manual');
+  const automatic = snapshot.sources.filter(
+    (s) => s.status !== 'manual' && s.source !== 'Himalayas',
+  );
   const failed = automatic.filter((s) => s.status !== 'ok').length;
   const stale =
     typeof snapshot.lastSync !== 'string' ||
@@ -306,7 +311,17 @@ async function refresh(quiet = false) {
       encrypted = result.bytes;
       etag = result.validator;
     }
-    if (result || renderDay !== today()) setup();
+    if (
+      result ||
+      renderDay !== today() ||
+      jobs.some(
+        (j) =>
+          !j.closed &&
+          typeof j.expiresAt === 'string' &&
+          Date.parse(j.expiresAt) <= Date.now(),
+      )
+    )
+      setup();
     notice(
       summary() ||
         (quiet
@@ -343,7 +358,11 @@ function setup() {
     o.value = value;
     $('source').append(o);
   }
-  $('source').value = selected || '';
+  $('source').value = [...$('source').options].some((o) => o.value === selected)
+    ? selected
+    : '';
+  if (selectedCategory && !jobs.some((j) => j.category === selectedCategory))
+    selectedCategory = '';
   const stats = metrics(jobs);
   for (const [k, v] of [
     ['total', stats.active],
@@ -358,6 +377,42 @@ function setup() {
   $('last-attempt').textContent =
     'Percobaan terakhir ' + time(snapshot.lastAttempt);
   $('sources').replaceChildren();
+  const c = snapshot.coverage;
+  const panel = $('coverage');
+  panel.replaceChildren();
+  panel.hidden = true;
+  const fields = [
+    'successful',
+    'attempted',
+    'configured',
+    'activeUrls',
+    'newUrls',
+    'knownDates',
+    'explicit',
+  ];
+  if (c && fields.every((k) => Number.isSafeInteger(c[k]) && c[k] >= 0)) {
+    panel.hidden = false;
+    for (const [number, label] of [
+      [c.successful + ' / ' + c.attempted, 'Sumber berhasil dari yang dicoba'],
+      [c.activeUrls, 'Tautan relevan pada pencarian ini'],
+      [c.newUrls, 'Tautan baru di riwayat'],
+      [c.knownDates, 'Dengan tanggal posting'],
+    ]) {
+      const block = el('div');
+      block.append(el('strong', number), el('span', label));
+      panel.append(block);
+    }
+    panel.append(
+      el(
+        'small',
+        c.configured -
+          c.attempted +
+          ' sumber otomatis dalam jeda. ' +
+          c.explicit +
+          ' tautan punya indikasi pengalaman dari teks atau level sumber. Satu posisi bisa memiliki beberapa tautan.',
+      ),
+    );
+  }
   const labels = {
     blocked: 'Akses ditolak',
     rate_limited: 'Batas permintaan',
@@ -366,6 +421,13 @@ function setup() {
     policy: 'Akses dibatasi',
     manual: 'Cek manual',
   };
+  const labelsManual = new Map([
+    ['LinkedIn', ['Data analyst', 'Graduate banking']],
+    ['JobStreet', ['Jakarta', 'Bandung']],
+    ['Glints', ['Bandung', 'Jakarta']],
+    ['Kalibrr', ['Data analyst', 'BFI Finance']],
+    ['Dealls', ['Data analyst', 'Business analyst']],
+  ]);
   for (const s of snapshot.sources) {
     const row = el('div', null, 'source-row'),
       logo = el('span', null, 'source-icon'),
@@ -379,28 +441,85 @@ function setup() {
     info.append(el('strong', s.source));
     if (s.status === 'manual') {
       status.classList.add('manual-links');
-      info.append(el('small', 'Pembaruan otomatis memerlukan izin sumber.'));
+      info.append(
+        el(
+          'small',
+          s.reason === 'restricted'
+            ? 'Akses otomatis dibatasi oleh sumber.'
+            : 'Belum ada izin integrasi yang terkonfirmasi.',
+        ),
+      );
       const links = Array.isArray(s.manualUrls) ? s.manualUrls : [s.manualUrl];
       for (const [index, url] of links.entries()) {
         if (typeof url !== 'string') continue;
         const link = safeLink(
           url,
-          links.length > 1 ? 'Pencarian ' + (index + 1) : 'Cek manual',
+          links.length > 1
+            ? labelsManual.get(s.source)?.[index] || 'Pencarian ' + (index + 1)
+            : 'Cek manual',
           'manual-link',
         );
         if (link) status.append(link);
       }
       if (!status.childElementCount) status.append(el('span', 'Cek manual'));
     } else {
-      info.append(el('small', 'Diperiksa ' + time(s.at)));
+      info.append(
+        el(
+          'small',
+          (s.cooldown ? 'Dalam jeda · pemeriksaan terakhir ' : 'Diperiksa ') +
+            time(s.at),
+        ),
+      );
+      if (
+        !s.cooldown &&
+        Number.isSafeInteger(s.activeUrls) &&
+        Number.isSafeInteger(s.newUrls)
+      ) {
+        info.append(
+          el(
+            'small',
+            s.activeUrls +
+              ' tautan relevan · ' +
+              s.newUrls +
+              ' baru di riwayat',
+          ),
+        );
+      }
+      const scan = s.source === 'Himalayas';
+      if (scan) {
+        const signals = categories.filter(
+          (k) => Number.isSafeInteger(s.signals?.[k]) && s.signals[k] > 0,
+        );
+        info.append(
+          el(
+            'small',
+            'Pemantauan terpisah tanpa arsip. ' +
+              signals.map((k) => k + ' (' + s.signals[k] + ')').join(', '),
+          ),
+        );
+        const root = 'https://himalayas.app/jobs/countries/indonesia';
+        const routes = el('div', null, 'other-links');
+        routes.append(safeLink(root, 'Remote Indonesia', 'manual-link'));
+        if (signals.includes('Data & BI'))
+          routes.append(
+            safeLink(
+              root + '/entry-level-data-analyst',
+              'Data analyst pemula',
+              'manual-link',
+            ),
+          );
+        info.append(routes);
+      }
       if (s.status === 'ok') {
         status.append(
           icon('check', 14),
           el(
             'span',
-            Number.isInteger(s.found) && s.found > 0
-              ? s.found + ' terverifikasi'
-              : 'Tidak ada hasil',
+            scan
+              ? 'Pemindaian selesai'
+              : Number.isInteger(s.found) && s.found > 0
+                ? s.found + ' diperiksa'
+                : 'Tidak ada hasil',
           ),
         );
       } else {
@@ -611,6 +730,39 @@ export function card(j) {
       );
     article.append(details);
   }
+  if (j.experienceEvidence === 'title')
+    article.append(
+      el(
+        'small',
+        'Kandidat berdasarkan judul. Periksa syarat pengalaman.',
+        'verification',
+      ),
+    );
+  if (
+    j.source === 'Karier perusahaan' ||
+    snapshot?.sources?.some(
+      (s) => s.status === 'manual' && s.source === j.source,
+    )
+  )
+    article.append(
+      el(
+        'small',
+        'Riwayat sumber manual. Periksa status di situs asal.',
+        'verification',
+      ),
+    );
+  if (j.links?.length > 1) {
+    const more = el('div', null, 'other-links');
+    for (const { name, url } of j.links.slice(1)) {
+      const link = safeLink(
+        url,
+        'Lihat di ' + (name || 'sumber lain'),
+        'manual-link',
+      );
+      if (link) more.append(link);
+    }
+    article.append(more);
+  }
   const footer = el('div', null, 'job-footer'),
     tags = el('div', null, 'job-tags');
   tags.append(el('span', j.category || 'Lainnya', 'tag ' + color));
@@ -619,7 +771,11 @@ export function card(j) {
   if (n > 1)
     tags.append(el('span', '+' + (n - 1) + ' sumber', 'extra-sources'));
   footer.append(tags);
-  const link = safeLink(j.url, 'Lihat lowongan', 'open-link');
+  const link = safeLink(
+    j.url,
+    j.closed ? 'Lihat arsip' : 'Lihat lowongan',
+    'open-link',
+  );
   if (link) {
     link.append(icon('external', 16));
     footer.append(link);

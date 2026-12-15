@@ -118,3 +118,35 @@ test('Equivalent active vacancies retain both filter sources', () => {
   assert.equal(jobs.length, 1);
   assert.equal(filterJobs(jobs, { source: 'Extra' }).length, 1);
 });
+
+test('Separate opening IDs survive same-title grouping, with cross-post URLs credited', () => {
+  const j = { ...sample[0], url: 'https://example.org/1' };
+  const jobs = normalized(
+    [
+      j,
+      { ...j, url: 'https://example.org/2' },
+      { ...j, source: 'Jobicy', url: 'https://jobicy.com/jobs/3' },
+    ],
+    now,
+  );
+  assert.equal(jobs.length, 2);
+  assert.equal(jobs[0].links[1].url, 'https://jobicy.com/jobs/3');
+  assert.equal(filterJobs(jobs, { source: 'Jobicy' }, now).length, 1);
+});
+test('An archived requisition and new one with a different URL remain accessible', () => {
+  const j = { ...sample[0], url: 'https://example.org/1', closed: true };
+  const jobs = normalized(
+    [j, { ...j, url: 'https://example.org/2', closed: false }],
+    now,
+  );
+  assert.equal(filterJobs(jobs, { scope: 'closed' }, now).length, 1);
+  assert.equal(filterJobs(jobs, {}, now).length, 1);
+});
+test('Expiry time is respected and unknown dates cannot trigger closure', () => {
+  const j = { ...sample[0], expiresAt: '2026-11-20T17:59:59Z' };
+  assert.equal(normalized([j], now)[0].closed, true);
+  assert.equal(
+    normalized([{ ...j, expiresAt: 'unknown' }], now)[0].closed,
+    false,
+  );
+});

@@ -94,18 +94,46 @@ export function normalized(jobs, now = new Date()) {
     }
     j.postedAt = calendarDay(raw.postedAt);
     j.deadline = calendarDay(raw.deadline);
-    j.closed = raw.closed === true || !!(j.deadline && j.deadline < date);
+    const expires =
+      typeof raw.expiresAt === 'string' ? Date.parse(raw.expiresAt) : NaN;
+    j.closed =
+      raw.closed === true ||
+      expires <= now.getTime() ||
+      !!(j.deadline && j.deadline < date);
     j.match = relevanceScore(raw.match);
     const k = JSON.stringify([j.company, j.title, j.location])
       .replace(/&amp;/g, '&')
       .toLowerCase();
+    // Separate same-employer requisitions can have identical display text.
+    // Group cross-posts for display only, retaining every attributed URL.
+    j.links = j.url ? [{ name: j.source, url: j.url }] : [];
     const old = groups.get(k);
-    const primary = !old || (old.closed && !j.closed) ? j : old;
-    if (old && old.closed === j.closed)
-      primary.sources = [...new Set([...sourcesOf(old), ...sourcesOf(j)])].map(
-        (name) => ({ name }),
-      );
-    groups.set(k, primary);
+    if (!old) {
+      groups.set(k, j);
+      continue;
+    }
+    if (old.closed !== j.closed) {
+      if (old.url && j.url && old.url !== j.url) {
+        if (old.closed) {
+          groups.set(k, j);
+          groups.set(k + '#' + old.url, old);
+        } else groups.set(k + '#' + j.url, j);
+      } else if (old.closed) groups.set(k, j);
+      continue;
+    }
+    if (
+      old.links.some(
+        (link) => link.name === j.source && j.url && link.url !== j.url,
+      )
+    ) {
+      groups.set(k + '#' + j.url, j);
+      continue;
+    }
+    old.sources = [...new Set([...sourcesOf(old), ...sourcesOf(j)])].map(
+      (name) => ({ name }),
+    );
+    if (j.url && !old.links.some((link) => link.url === j.url))
+      old.links.push(...j.links);
   }
   return [...groups.values()];
 }

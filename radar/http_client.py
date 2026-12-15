@@ -26,7 +26,9 @@ def retry_after(value):
             return 0
         if value.strip().isdigit():
             return min(int(value), 10**10)
-        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        return min(
+            10**10, max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        )
     except (ValueError, OverflowError, TypeError, OSError, IndexError):
         return 0
 
@@ -60,12 +62,15 @@ class Client:
     def __init__(self):
         self.end = time.monotonic() + 120
         self.robots = None
+        self.policy_failed = False
         self.host = None
         self.next_read = 0
 
     def for_feed(self, url):
         if self.host is None:
+            self.policy_failed = True
             self.check_policy(url)
+            self.policy_failed = False
         if self.host != origin(url) or self.robots is None:
             raise FetchError("policy")
         return self.get(url)

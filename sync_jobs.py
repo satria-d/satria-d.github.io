@@ -28,6 +28,7 @@ def collect_one(task, old, offset, prior, at, client=None):
             jobs, info = collect_feed(*feed, client=client)
         else:
             jobs, info = collect_source(name, old, offset)
+        info = dict(info)
         accepted = {url_of(row): row for row in jobs if valid_job(row)}
         if any(not valid_job(row) for row in jobs) and info["status"] == "ok":
             info["status"] = "parse_error"
@@ -63,17 +64,28 @@ def collect_one(task, old, offset, prior, at, client=None):
 
 
 def coverage(updates, statuses, old):
-    automatic = [s for s in statuses if s["status"] != "manual"]
+    automatic = [
+        s
+        for s in statuses
+        if s["status"] != "manual" and s.get("source") != "Himalayas"
+    ]
     attempted = [s for s in automatic if not s.get("cooldown")]
     known = {url_of(j) for j in old}
+    day = today().isoformat()
     active = [
         j
         for j in updates
         if not j.get("closed")
         and not j.get("statusChecked")
-        and (not j.get("deadline") or j["deadline"] >= today().isoformat())
+        and (not j.get("deadline") or j["deadline"] >= day)
     ]
     unique = {url_of(j): j for j in active}
+    by_source = {}
+    for row in active:
+        by_source.setdefault(row.get("source"), set()).add(url_of(row))
+    for info in attempted:
+        urls = by_source.get(info.get("source"), set())
+        info.update(activeUrls=len(urls), newUrls=len(urls - known))
     return {
         "attempted": len(attempted),
         "configured": len(automatic),
@@ -140,7 +152,7 @@ def gather(old, count, prior, feeds_only, at=None):
                         [],
                         {
                             "source": name,
-                            "status": block["status"],
+                            "status": block.get("status", "unavailable"),
                             "http": block.get("http"),
                             "at": prior.get(name, {}).get("at"),
                             "checked": 0,
@@ -157,7 +169,8 @@ def gather(old, count, prior, feeds_only, at=None):
             jobs, status = collect(task, client)
             results.append((jobs, status))
             if not status.get("cooldown") and (
-                status["status"] in {"blocked", "rate_limited"}
+                client.policy_failed
+                or status["status"] in {"blocked", "rate_limited"}
                 or status.get("retryAfter")
             ):
                 status["hostPause"] = True
@@ -191,7 +204,10 @@ def run(path, feeds_only=False):
     results = gather(old, count, prior, feeds_only, at)
     updates = [job for jobs, _ in results for job in jobs]
     statuses = [status for _, status in results]
-    success = any(s["status"] == "ok" or s["found"] for s in statuses)
+    success = any(
+        (s["status"] == "ok" or s["found"]) and s["source"] != "Himalayas"
+        for s in statuses
+    )
     if feeds_only:
         statuses.extend(v for k, v in prior.items() if k in BOARDS)
     snapshot = {
@@ -201,7 +217,7 @@ def run(path, feeds_only=False):
         "lastSync": at if success else previous.get("lastSync"),
         "sources": statuses,
         "runCount": count + 1,
-        "engine": "python-public-sources-v3",
+        "engine": "python-public-sources-v4",
         "coverage": coverage(updates, statuses, old),
     }
     save(path, snapshot)

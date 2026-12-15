@@ -24,6 +24,7 @@ test('encrypted boundary survives interruption, bad credentials, truncation and 
   const previous = {
     jobs: [
       { title: marker, url: 'https://example.org/1', firstSeen: '2020-01-01' },
+      { url: { malformed: true } },
     ],
     lastSync: '2026-01-01',
   };
@@ -67,6 +68,9 @@ json.dump(data,open(p,'w'))
     ['sys.exit(1)'],
     ["data['jobs']=[]"],
     ["data['jobs']=[{}]"],
+    [
+      "data['sources']=[{'source':'Himalayas','status':'ok'}];data['lastSync']='today'",
+    ],
     [
       "data['sources']=[{'status':'ok'}];data['jobs'][0]['url']='https://example.org/2'",
     ],

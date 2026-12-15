@@ -61,9 +61,9 @@ def check(page, server):
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
           if(mode==='empty')jobs.length=0;
-          return JSON.stringify(await seal({jobs,lastSync:'2026-01-01',lastAttempt:'2026-01-01',
+          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,newUrls:2,knownDates:238,explicit:210},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
             sources:[{source:'JobStreet',status:'blocked',http:403,at:'2026-01-01'},
-             {source:'Example',status:'ok',found:1},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
+             {source:'Himalayas',status:'ok',signals:{'Data & BI':2}},{source:'Example',status:'ok',found:1},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
         }""",
             [password, mode],
         ).encode()
@@ -157,7 +157,10 @@ def check(page, server):
     page.locator("#nav-sources").click()
     fits()
     assert "403" in page.locator("#sources").inner_text()
-    assert page.locator(".manual-link").count() == 2
+    assert "1 / 2" in page.locator("#coverage").inner_text()
+    assert page.locator(".manual-links a").count() == 2
+    assert "Data & BI (2)" in page.locator("#sources").inner_text()
+    assert page.locator('a[href^="https://himalayas.app/"]').count() == 2
     page.locator("#nav-feed").click()
     server.offline = True
     refresh()
@@ -166,6 +169,11 @@ def check(page, server):
         and "belum berhasil" in page.locator("#notice").inner_text()
     )
     server.offline = False
+    # Corrupt refresh with a new ETag cannot poison the last authenticated view.
+    server.etag = '"damaged"'
+    server.data = b'{"v":1}'
+    refresh()
+    assert page.locator("#total").inner_text() == "240"
     fixture("bad")
     refresh()
     assert page.locator("#total").inner_text() == "241"
@@ -179,6 +187,7 @@ def check(page, server):
     assert page.evaluate(
         "!localStorage.length&&!sessionStorage.length&&!document.querySelector('#password').value"
     )
+    assert not page.locator("#coverage").text_content()
     login(password)
     assert page.locator("#empty").is_visible()
     page.locator(

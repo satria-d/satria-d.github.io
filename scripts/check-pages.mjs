@@ -40,6 +40,14 @@ try {
 } catch {
   throw Error('Unreadable envelope');
 }
+function validBase64(value, size) {
+  if (typeof value !== 'string') return false;
+  const bytes = Buffer.from(value, 'base64');
+  return (
+    bytes.toString('base64') === value &&
+    (size ? bytes.length === size : bytes.length > 16)
+  );
+}
 if (
   Object.keys(data || {})
     .sort()
@@ -47,9 +55,9 @@ if (
   data.v !== 1 ||
   data.kdf !== 'PBKDF2-SHA256' ||
   data.iterations !== ITERATIONS ||
-  Buffer.from(data.salt, 'base64').length !== 32 ||
-  Buffer.from(data.iv, 'base64').length !== 12 ||
-  Buffer.from(data.ciphertext, 'base64').length <= 16
+  !validBase64(data.salt, 32) ||
+  !validBase64(data.iv, 12) ||
+  !validBase64(data.ciphertext)
 )
   throw Error('Invalid encrypted envelope');
 console.log('Pages bundle and encrypted envelope verified.');

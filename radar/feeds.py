@@ -1,5 +1,6 @@
 """Only published postings, documented public APIs and authorized RSS feeds."""
 
+from collections import Counter
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
@@ -25,7 +26,7 @@ RSS = {
     "We Work Remotely": "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
 }
 JOBICY = "https://jobicy.com/api/jobs"
-REMOTE = (*RSS, "Jobicy")
+REMOTE = (*RSS, "Jobicy", "Himalayas")
 
 
 def text(value):
@@ -79,7 +80,7 @@ def jobicy_row(post):
     title = text(post["jobTitle"])
     desc = text(post["jobDescription"])
     if levels.intersection({"entry-level", "junior"}):
-        desc = "Entry-level. " + desc
+        desc = "Level Jobicy: entry-level / junior. " + desc
     expiry = post.get("expiryDate")
     if expiry:
         moment = datetime.fromisoformat(expiry)
@@ -154,7 +155,7 @@ def rss_row(name, item):
     if ": " in title and (not company or title.startswith(company + ": ")):
         company, title = title.split(": ", 1)
     if not region:
-        return None
+        raise ValueError
     published = field("pubDate")
     date = parsedate_to_datetime(published).isoformat() if published else None
     return remote_job(
@@ -170,6 +171,8 @@ def rss_row(name, item):
 
 def collect_remote(name, old):
     client = Client()
+    if name == "Himalayas":
+        return scan_himalayas(client)
     checked = 0
     jobs = []
     seen = set()
@@ -235,3 +238,46 @@ def collect_remote(name, old):
     except (ValueError, KeyError, TypeError, AttributeError, ElementTree.ParseError):
         issue = FetchError("parse_error")
     return jobs, health(checked, issue)
+
+
+def scan_himalayas(client):
+    """Retain counts only. Permanent Git snapshots cannot evict expired ads."""
+    seen = set()
+    categories = Counter()
+    issue = None
+    try:
+        for q in ("analyst", "actuarial", "trainee"):
+            params = urlencode(
+                dict(q=q, country="ID", seniority="Entry-level", sort="recent")
+            )
+            payload = client.for_feed(
+                "https://himalayas.app/jobs/api/search?" + params
+            ).json()
+            if not isinstance(payload.get("jobs"), list):
+                raise ValueError
+            for row in payload["jobs"]:
+                try:
+                    guid = text(row["guid"])
+                    expiry = row["expiryDate"]
+                    if type(expiry) not in (int, float):
+                        raise ValueError
+                    if guid in seen:
+                        continue
+                    seen.add(guid)
+                    if not expiry > datetime.now(UTC).timestamp():
+                        continue
+                    desc = BeautifulSoup(
+                        text(row["description"]), "html.parser"
+                    ).get_text(" ")
+                    fit = match(
+                        text(row["title"]), "Entry-level. " + desc, "Remote Indonesia"
+                    )
+                    if fit:
+                        categories[fit["category"]] += 1
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    issue = FetchError("parse_error")
+    except FetchError as err:
+        issue = err
+    except (ValueError, KeyError, TypeError, AttributeError):
+        issue = FetchError("parse_error")
+    return [], {**health(len(seen), issue), "signals": dict(categories)}

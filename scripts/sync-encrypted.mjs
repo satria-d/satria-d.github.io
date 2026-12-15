@@ -58,17 +58,24 @@ try {
   // reordering of an equally sized history after a successful fetch.
   for (const [i, old] of previous.jobs.entries()) {
     const next = data.jobs[i];
-    if (!old || typeof old !== 'object' || !old.url) {
+    if (
+      !old ||
+      typeof old !== 'object' ||
+      typeof old.url !== 'string' ||
+      !old.url
+    ) {
       if (!isDeepStrictEqual(old, next)) throw Error();
       continue;
     }
     if (
       old.url !== next?.url ||
-      (old.firstSeen && old.firstSeen !== next.firstSeen)
+      (old.firstSeen && !isDeepStrictEqual(old.firstSeen, next.firstSeen))
     )
       throw Error();
   }
-  const success = data.sources.some((s) => s.status === 'ok' || s.found > 0);
+  const success = data.sources.some(
+    (s) => s.source !== 'Himalayas' && (s.status === 'ok' || s.found > 0),
+  );
   if (!success) {
     if (
       !isDeepStrictEqual(previous.jobs, data.jobs) ||
