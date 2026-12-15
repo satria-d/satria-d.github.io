@@ -1,5 +1,7 @@
 # Radar Karier 2.0 · cakupan dan tinjauan kedua PR #1
 
+> Catatan historis. Untuk konfigurasi, izin dan hasil uji terkini, gunakan [laporan otomatisasi](automation.md).
+
 15 Desember 2026 WIB · [PR dan pemeriksaan terbaru](https://github.com/satria-d/satria-d.github.io/pull/1/checks) · [audit awal dan kegagalan Actions](stability.md) · [kode PR sebelum tinjauan](https://github.com/satria-d/satria-d.github.io/tree/f12dd9bad06cc9c1306e482a0b44beed8eea25d9)
 
 ## Keputusan untuk pemilik

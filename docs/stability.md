@@ -1,6 +1,6 @@
 # Audit dan pemulihan Radar Karier · tahap pertama
 
-> Catatan historis sebelum tinjauan kedua. Daftar sumber, hasil uji dan prosedur terbaru tersedia di [laporan cakupan dan tinjauan PR](coverage.md).
+> Catatan historis. Untuk konfigurasi, izin dan hasil uji terkini, gunakan [laporan otomatisasi](automation.md).
 
 15 Desember 2026 WIB · [Versi awal 2429bcf](https://github.com/satria-d/satria-d.github.io/tree/2429bcf675a3899311114ff5a3555ade0d46220d) · [PR #1 dan pemeriksaan terkini](https://github.com/satria-d/satria-d.github.io/pull/1/checks)
 
