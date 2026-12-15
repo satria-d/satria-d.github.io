@@ -125,6 +125,7 @@ const date = (v) =>
 let etag = '',
   encrypted = '',
   renderDay = '',
+  nextExpiry = Infinity,
   request;
 let snapshot = null,
   jobs = [],
@@ -155,8 +156,10 @@ function lock() {
   request?.abort();
   busy = false;
   encrypted = etag = '';
+  nextExpiry = Infinity;
   $('submit').disabled = $('refresh').disabled = false;
   document.body.classList.remove('page-loading');
+  $('dashboard').removeAttribute('aria-busy');
   $('search').value = '';
   $('count').textContent = $('showing').textContent = '';
   selectedCategory = '';
@@ -170,6 +173,8 @@ function lock() {
   $('source').options[0].value = '';
   for (const k of ['total', 'week', 'due']) $(k).textContent = '0';
   $('last-sync').textContent = '';
+  $('age').value = $('location').value = '';
+  $('sort').value = 'fit';
   $('coverage').replaceChildren();
   $('coverage').hidden = true;
   $('sync-dot').classList.remove('online');
@@ -303,6 +308,7 @@ async function refresh(quiet = false) {
   const current = session;
   document.body.classList.add('page-loading');
   $('refresh').disabled = true;
+  $('dashboard').setAttribute('aria-busy', 'true');
   try {
     const result = await fetchSnapshot(sessionPassword);
     if (current !== session) return;
@@ -311,17 +317,7 @@ async function refresh(quiet = false) {
       encrypted = result.bytes;
       etag = result.validator;
     }
-    if (
-      result ||
-      renderDay !== today() ||
-      jobs.some(
-        (j) =>
-          !j.closed &&
-          typeof j.expiresAt === 'string' &&
-          Date.parse(j.expiresAt) <= Date.now(),
-      )
-    )
-      setup();
+    if (result || renderDay !== today() || Date.now() >= nextExpiry) setup();
     notice(
       summary() ||
         (quiet
@@ -340,6 +336,7 @@ async function refresh(quiet = false) {
       busy = false;
       $('refresh').disabled = false;
       document.body.classList.remove('page-loading');
+      $('dashboard').removeAttribute('aria-busy');
     }
   }
 }
@@ -350,6 +347,10 @@ window.setInterval(() => {
 function setup() {
   renderDay = today();
   jobs = normalized(snapshot.jobs);
+  nextExpiry = Infinity;
+  for (const job of jobs)
+    if (!job.closed && job.expiresAt)
+      nextExpiry = Math.min(nextExpiry, Date.parse(job.expiresAt));
   const selected = $('source').value;
   $('source').replaceChildren(el('option', 'Semua sumber'));
   $('source').options[0].value = '';
@@ -402,6 +403,19 @@ function setup() {
       block.append(el('strong', number), el('span', label));
       panel.append(block);
     }
+    if (
+      Number.isSafeInteger(c.estimatedUnique) &&
+      c.estimatedUnique >= 0 &&
+      c.estimatedUnique <= c.activeUrls
+    )
+      panel.append(
+        el(
+          'small',
+          'Perkiraan ' +
+            c.estimatedUnique +
+            ' posisi berbeda berdasarkan perusahaan, jabatan, dan lokasi. Posisi dengan beberapa ID tetap dapat dilihat.',
+        ),
+      );
     panel.append(
       el(
         'small',
@@ -418,6 +432,9 @@ function setup() {
     rate_limited: 'Batas permintaan',
     parse_error: 'Format tidak terbaca',
     unavailable: 'Tidak tersedia',
+    configuration: 'Periksa konfigurasi integrasi',
+    network: 'Koneksi terputus',
+    timeout: 'Batas waktu terlewati',
     policy: 'Akses dibatasi',
     manual: 'Cek manual',
   };
@@ -485,6 +502,20 @@ function setup() {
           ),
         );
       }
+      if (!s.cooldown && Number.isSafeInteger(s.exclusive) && s.exclusive > 0)
+        info.append(
+          el('small', s.exclusive + ' posisi terpantau hanya di sumber ini'),
+        );
+      if (!s.cooldown && Number.isSafeInteger(s.discovered))
+        info.append(
+          el(
+            'small',
+            s.discovered +
+              ' tautan ditemukan · ' +
+              (Number.isSafeInteger(s.checked) ? s.checked : 0) +
+              ' detail diperiksa',
+          ),
+        );
       const scan = s.source === 'Himalayas';
       if (scan) {
         const signals = categories.filter(
@@ -515,11 +546,13 @@ function setup() {
           icon('check', 14),
           el(
             'span',
-            scan
-              ? 'Pemindaian selesai'
-              : Number.isInteger(s.found) && s.found > 0
-                ? s.found + ' diperiksa'
-                : 'Tidak ada hasil',
+            s.cooldown
+              ? 'Menunggu jadwal'
+              : scan
+                ? 'Pemindaian selesai'
+                : Number.isInteger(s.found) && s.found > 0
+                  ? s.found + ' rekaman diproses'
+                  : 'Tidak ada hasil cocok',
           ),
         );
       } else {
@@ -724,12 +757,22 @@ export function card(j) {
       details.append(
         el(
           'div',
-          'Detail diverifikasi ulang ' + time(j.lastVerified),
+          (j.verification === 'snippet'
+            ? 'Ringkasan ditemukan '
+            : 'Terakhir diperiksa ') + time(j.lastVerified),
           'verification',
         ),
       );
     article.append(details);
   }
+  if (j.verification === 'snippet')
+    article.append(
+      el(
+        'small',
+        'Ringkasan Jooble. Persyaratan lengkap tersedia di sumber.',
+        'verification',
+      ),
+    );
   if (j.experienceEvidence === 'title')
     article.append(
       el(
@@ -739,15 +782,16 @@ export function card(j) {
       ),
     );
   if (
-    j.source === 'Karier perusahaan' ||
-    snapshot?.sources?.some(
-      (s) => s.status === 'manual' && s.source === j.source,
-    )
+    !j.closed &&
+    (j.source === 'Karier perusahaan' ||
+      snapshot?.sources?.some(
+        (s) => s.status !== 'ok' && s.source === j.source,
+      ))
   )
     article.append(
       el(
         'small',
-        'Riwayat sumber manual. Periksa status di situs asal.',
+        'Status terkini belum terkonfirmasi. Periksa di situs asal sebelum melamar.',
         'verification',
       ),
     );

@@ -61,9 +61,9 @@ def check(page, server):
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
           if(mode==='empty')jobs.length=0;
-          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,newUrls:2,knownDates:238,explicit:210},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
+          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,estimatedUnique:232,newUrls:2,knownDates:238,explicit:210},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
             sources:[{source:'JobStreet',status:'blocked',http:403,at:'2026-01-01'},
-             {source:'Himalayas',status:'ok',signals:{'Data & BI':2}},{source:'Example',status:'ok',found:1},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
+             {source:'Himalayas',status:'ok',signals:{'Data & BI':2}},{source:'Example',status:'ok',found:1,exclusive:3,discovered:42,checked:12},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
         }""",
             [password, mode],
         ).encode()
@@ -158,6 +158,10 @@ def check(page, server):
     fits()
     assert "403" in page.locator("#sources").inner_text()
     assert "1 / 2" in page.locator("#coverage").inner_text()
+    assert "232 posisi" in page.locator("#coverage").inner_text()
+    assert "3 posisi terpantau" in page.locator("#sources").inner_text()
+    assert "12 detail" in page.locator("#sources").inner_text()
+    assert not page.locator("#dashboard").get_attribute("aria-busy")
     assert page.locator(".manual-links a").count() == 2
     assert "Data & BI (2)" in page.locator("#sources").inner_text()
     assert page.locator('a[href^="https://himalayas.app/"]').count() == 2

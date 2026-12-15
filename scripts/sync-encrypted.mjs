@@ -47,7 +47,13 @@ try {
     timeout: 480000,
   });
   if (run.status !== 0) throw Error();
-  const data = JSON.parse(await readFile(path, 'utf8'));
+  const plain = await readFile(path, 'utf8');
+  if (
+    process.env.JOOBLE_ID_KEY?.length >= 8 &&
+    plain.includes(process.env.JOOBLE_ID_KEY)
+  )
+    throw Error();
+  const data = JSON.parse(plain);
   if (
     !Array.isArray(data.jobs) ||
     data.jobs.length < previous.jobs.length ||
@@ -75,7 +81,10 @@ try {
       throw Error();
   }
   const success = data.sources.some(
-    (s) => !s.cooldown && s.source !== 'Himalayas' && (s.status === 'ok' || s.found > 0),
+    (s) =>
+      !s.cooldown &&
+      s.source !== 'Himalayas' &&
+      (s.status === 'ok' || s.found > 0),
   );
   if (!success) {
     if (

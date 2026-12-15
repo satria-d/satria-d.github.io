@@ -8,7 +8,16 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 from radar.boards import LIMITS, detail_url, employer_job, priority
-from radar.core import canonical, clean, match, source, sourced_date, url_of, valid_job
+from radar.core import (
+    canonical,
+    clean,
+    match,
+    source,
+    sourced_date,
+    today,
+    url_of,
+    valid_job,
+)
 from radar.http_client import Client, FetchError, origin
 
 BOARDS = {
@@ -37,8 +46,6 @@ BOARDS = {
         "https://dealls.com/loker/posisi/loker-data-analyst",
         "https://dealls.com/loker/posisi/loker-business-analyst",
         "https://dealls.com/loker/lokasi/loker-bandung",
-        "https://dealls.com/loker/lokasi/loker-indonesia?searchJob=management+trainee",
-        "https://dealls.com/loker/lokasi/loker-indonesia?searchJob=actuarial",
     ],
     "Danamon": ["https://careers.danamon.co.id/search/"],
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
@@ -115,9 +122,7 @@ def salary_text(obj):
 
 def parse_detail(url, html, existing=None, *, include_filtered=False, board=None):
     soup = BeautifulSoup(html, "html.parser")
-    if soup.select_one(
-        'iframe[src*="captcha"], form input[type="password"]'
-    ) and not soup.select_one('script[type="application/ld+json"]'):
+    if soup.select_one('iframe[src*="captcha"], form input[type="password"]'):
         raise FetchError("blocked")
     main = soup.find("main") or soup
     # Ignore other vacancies and footer links when interpreting the current job.
@@ -237,8 +242,11 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
                 continue
             posted = sourced_date(p.get("datePosted"))
             deadline = sourced_date(p.get("validThrough"))
-            from radar.core import today
 
+            if (p.get("validThrough") and not deadline) or (
+                p.get("datePosted") and not posted
+            ):
+                continue
             if not loc or (posted and deadline and deadline < posted):
                 continue
             if posted and posted > today().isoformat():
@@ -260,7 +268,7 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
                 **(fit or {}),
             }
     # Existing listings need an actual job heading and an application control to be reverified.
-    if existing:
+    if existing and not soup.select_one('script[type="application/ld+json"]'):
         h = main.find("h1")
         has_apply = any(
             re.search(
@@ -278,7 +286,7 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
             return {
                 **existing,
                 "verification": "verified",
-                "evidence": body[:1800],
+                "evidence": existing.get("evidence") or body[:1800],
                 "closed": False,
             }
     return None
@@ -385,6 +393,8 @@ def collect_source(name, old, offset, limit=None):
                 )
                 if same or "match" in job:
                     job["source"] = name
+                    if "match" not in job and not job.get("closed"):
+                        job["statusChecked"] = True
                     found.append(job)
             else:
                 problem = problem or FetchError("parse_error")

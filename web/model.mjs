@@ -70,6 +70,20 @@ export function sourcesOf(job) {
     : [];
   return [...new Set([text(job.source), ...names].filter(Boolean))];
 }
+function identityPart(value) {
+  return value
+    .toLowerCase()
+    .replace(/&amp;/g, '&')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+function sameRegion(place, region) {
+  if (region.toLowerCase() === 'jabodetabek')
+    return /\b(jabodetabek|jakarta|tangerang|bogor|bekasi|depok|bsd city)\b/i.test(
+      place,
+    );
+  return place.toLowerCase().includes(region.toLowerCase());
+}
 export function normalized(jobs, now = new Date()) {
   const date = today(now),
     groups = new Map();
@@ -95,15 +109,27 @@ export function normalized(jobs, now = new Date()) {
     j.postedAt = calendarDay(raw.postedAt);
     j.deadline = calendarDay(raw.deadline);
     const expires =
-      typeof raw.expiresAt === 'string' ? Date.parse(raw.expiresAt) : NaN;
+      typeof raw.expiresAt === 'string' &&
+      calendarDay(raw.expiresAt.slice(0, 10)) &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+        raw.expiresAt,
+      )
+        ? Date.parse(raw.expiresAt)
+        : NaN;
+    j.expiresAt = Number.isFinite(expires) ? raw.expiresAt : null;
     j.closed =
       raw.closed === true ||
       expires <= now.getTime() ||
       !!(j.deadline && j.deadline < date);
     j.match = relevanceScore(raw.match);
-    const k = JSON.stringify([j.company, j.title, j.location])
-      .replace(/&amp;/g, '&')
-      .toLowerCase();
+    const company =
+      identityPart(j.company)
+        .replace(/^pt /, '')
+        .replace(/ (?:tbk|ltd|limited)$/, '') || j.company;
+    const region = identityPart(j.location)
+      .replace(/ indonesia$/, '')
+      .replace(/^kota /, '');
+    const k = JSON.stringify([company, identityPart(j.title), region]);
     // Separate same-employer requisitions can have identical display text.
     // Group cross-posts for display only, retaining every attributed URL.
     j.links = j.url ? [{ name: j.source, url: j.url }] : [];
@@ -156,11 +182,7 @@ export function filterJobs(
       if (scope !== 'all' && j.closed !== (scope === 'closed')) return false;
       if (category && j.category !== category) return false;
       if (source && !sourcesOf(j).includes(source)) return false;
-      if (
-        location &&
-        !(j.location || '').toLowerCase().includes(location.toLowerCase())
-      )
-        return false;
+      if (location && !sameRegion(j.location || '', location)) return false;
       if (
         text &&
         ![j.title, j.company, j.location, j.category]

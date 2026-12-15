@@ -19,7 +19,8 @@ test('encrypted boundary survives interruption, bad credentials, truncation and 
   t.after(() => rm(cwd, { recursive: true, force: true }));
   await mkdir(join(cwd, 'web'));
   const key = randomUUID(),
-    marker = randomUUID();
+    marker = randomUUID(),
+    apiMarker = randomUUID();
   const path = join(cwd, 'web/data.enc.json');
   const previous = {
     jobs: [
@@ -38,6 +39,7 @@ assert 'RADAR_PASSWORD' not in os.environ and 'RADAR_SEED' not in os.environ
 p=sys.argv[-1]
 data=json.load(open(p))
 print(data['jobs'][0]['title'])
+print(os.environ.get('JOOBLE_ID_KEY',''))
 data['sources']=[{'status':'unavailable','found':0}]
 ${code}
 json.dump(data,open(p,'w'))
@@ -53,11 +55,12 @@ json.dump(data,open(p,'w'))
           ...process.env,
           RADAR_PASSWORD: password,
           RADAR_SEED: marker,
+          JOOBLE_ID_KEY: apiMarker,
           TMPDIR: cwd,
         },
       },
     );
-    for (const secret of [key, marker, password])
+    for (const secret of [key, marker, password, apiMarker])
       assert.ok(!(result.stdout + result.stderr).includes(secret));
     assert.deepEqual((await readdir(cwd)).sort(), ['sync_jobs.py', 'web']);
     assert.deepEqual(await readdir(join(cwd, 'web')), ['data.enc.json']);
@@ -66,6 +69,7 @@ json.dump(data,open(p,'w'))
   for (const [code, password] of [
     ['', randomUUID()],
     ['sys.exit(1)'],
+    ["data['unexpected']=os.environ.get('JOOBLE_ID_KEY')"],
     ["data['jobs']=[]"],
     ["data['jobs']=[{}]"],
     [
@@ -84,4 +88,13 @@ json.dump(data,open(p,'w'))
   assert.ok(data.jobs[0].title === marker);
   assert.equal(data.lastSync, previous.lastSync);
   assert.equal(data.sources[0].status, 'unavailable');
+  assert.equal(
+    await execute(
+      "data['sources']=[{'source':'BCA','status':'ok','found':1}];data['jobs'].append({'title':'Analyst','company':'Example','url':'https://example.org/new'})",
+    ),
+    0,
+  );
+  const next = await open(JSON.parse(await readFile(path, 'utf8')), key);
+  assert.equal(next.jobs.length, 3);
+  assert.deepEqual(next.jobs.slice(0, 2), previous.jobs);
 });

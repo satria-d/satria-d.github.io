@@ -228,8 +228,13 @@ def run(path, feeds_only=False, jooble_key=None):
         and s["source"] != "Himalayas"
         for s in statuses
     )
+    report = coverage(updates, statuses, old)
     if feeds_only:
-        statuses.extend(v for k, v in prior.items() if k in BOARDS)
+        statuses.extend(
+            {**v, "cooldown": True, "checked": 0, "found": 0}
+            for k, v in prior.items()
+            if k in BOARDS
+        )
     snapshot = {
         **previous,
         "jobs": merge(old, updates, at) if success else old,
@@ -238,7 +243,7 @@ def run(path, feeds_only=False, jooble_key=None):
         "sources": statuses,
         "runCount": count + 1,
         "engine": "python-public-sources-v5",
-        "coverage": coverage(updates, statuses, old),
+        "coverage": report,
     }
     save(path, snapshot)
     return snapshot

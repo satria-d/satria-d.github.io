@@ -262,7 +262,6 @@ def merge(previous, updates, timestamp):
     for incoming in updates:
         if not valid_job(incoming):
             continue
-        url = url_of(incoming)
         uid = identity(incoming)
         old = by_url.get(uid, {})
         row = {
@@ -317,7 +316,7 @@ def key(job):
         "",
         job.get("title", "").lower(),
     )
-    city = job.get("location", "").lower()
+    city = clean(job.get("location")).lower()
     if "jakarta" in city:
         city = "jakarta"
     return "|".join(re.sub(r"[^a-z0-9]", "", part) for part in (company, title, city))

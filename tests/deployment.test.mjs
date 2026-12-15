@@ -12,7 +12,10 @@ const [verify, rest] = workflow.split('\n  prepare:');
 const [prepare, publish] = rest.split('\n  publish:');
 
 test('PR isolation and stale revision guards on collection, deployment and retry', async () => {
-  assert.doesNotMatch(verify, /secrets\.|write|sync-encrypted|coverage_sample/);
+  assert.doesNotMatch(
+    verify,
+    /secrets\.|write|sync-encrypted|coverage_sample|sample_public|JOOBLE_ID_KEY/,
+  );
   for (const job of [prepare, publish])
     assert.ok(
       job.includes(
@@ -149,6 +152,43 @@ test('offline Pages packaging and data commit use only the checked snapshot and 
       'revision=' + revision + '\n',
     ),
   );
+  // Restore just the application from a known-good revision. The latest data must survive.
+  const latestData = await readFile(path);
+  git('switch', '-c', 'rollback', revision);
+  await writeFile(join(cwd, 'web/app.mjs'), 'throw Error()');
+  git('add', 'web/app.mjs');
+  git(
+    '-c',
+    'user.name=test',
+    '-c',
+    'user.email=test@example.org',
+    'commit',
+    '-m',
+    'simulate regression',
+  );
+  git(
+    'restore',
+    '--source=' + original,
+    '--staged',
+    '--worktree',
+    '--',
+    'web/app.mjs',
+  );
+  git(
+    '-c',
+    'user.name=test',
+    '-c',
+    'user.email=test@example.org',
+    'commit',
+    '-m',
+    'restore application only',
+  );
+  assert.deepEqual(await readFile(path), latestData);
+  assert.equal(
+    git('rev-parse', 'HEAD:web/app.mjs'),
+    git('rev-parse', original + ':web/app.mjs'),
+  );
+  assert.equal(run('push'), 0);
   // Start a competing, divergent commit in the temporary checkout.
   git('switch', '-c', 'concurrent', original);
   await write(await seal({ jobs: [{}, {}] }, randomUUID()));

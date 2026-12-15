@@ -150,3 +150,35 @@ test('Expiry time is respected and unknown dates cannot trigger closure', () => 
     false,
   );
 });
+test('Indonesian company aliases group across sources, preserving all links', () => {
+  const j = {
+    ...sample[0],
+    company: 'PT. Nusantara Tbk',
+    location: 'Kota Bandung, Indonesia',
+    source: 'Dealls',
+    url: 'https://dealls.com/1',
+  };
+  const other = {
+    ...j,
+    company: 'Nusantara',
+    location: 'Bandung',
+    source: 'Glints',
+    url: 'https://glints.com/2',
+  };
+  const result = normalized([j, other], now);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].links.length, 2);
+  assert.equal(filterJobs(result, { source: 'Glints' }, now).length, 1);
+});
+test('Greater Jakarta excludes Bandung, malformed timestamps do not close jobs', () => {
+  const rows = normalized(
+    ['Depok', 'Tangerang', 'Jakarta Selatan', 'Bandung'].map((location, i) => ({
+      ...sample[0],
+      location,
+      expiresAt: i ? '12/12/2001' : '2001-02-30T00:00:00Z',
+    })),
+    now,
+  );
+  assert.equal(filterJobs(rows, { location: 'Jabodetabek' }, now).length, 3);
+  assert.equal(rows.filter((j) => j.closed).length, 0);
+});
