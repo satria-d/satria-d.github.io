@@ -87,7 +87,7 @@ def sourced_date(value):
 
 
 DOMESTIC = re.compile(
-    r"\b(?:indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|jabodetabek|jawa (?:barat|timur|tengah)|west java|south jakarta|batam|malang|bsd city|cimahi|cikarang|karawang|purwakarta|surakarta|pontianak|samarinda|denpasar|pekanbaru|balikpapan|palembang|padang|lampung|solo|jatinangor|cirebon|banten|sleman)\b",
+    r"\b(?:indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|jabodetabek|jawa (?:barat|timur|tengah)|west java|south jakarta|batam|malang|bsd city|cimahi|cikarang|karawang|purwakarta|surakarta|pontianak|samarinda|denpasar|pekanbaru|balikpapan|palembang|padang|lampung|solo|jatinangor|cirebon|banten|sleman|banjarmasin|mataram|manado|serang|purwokerto|kediri|kupang|jayapura|banda aceh|jambi|banyuwangi|tasikmalaya|sukabumi|palangkaraya)\b",
     re.IGNORECASE,
 )
 GLOBAL = re.compile(
@@ -98,6 +98,67 @@ GLOBAL = re.compile(
 
 def eligible_location(location):
     return bool(DOMESTIC.search(clean(location)) or GLOBAL.fullmatch(clean(location)))
+
+
+PROGRAM = re.compile(
+    r"\b(?:odp|bflp|mdp|mt|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
+)
+INSURANCE = re.compile(
+    r"\b(?:insurance|reinsurance|asuransi|reasuransi|aktuar\w*|actuar\w*|mortality|policyholders?|premiums?|premi|ifrs ?17|psak ?117)\b"
+)
+TECHNICAL = re.compile(
+    r"\b(?:pricing|reserving|valuation|valuasi|penetapan premi|cadangan (?:teknis|klaim)|loss reserv\w*|premium calculation|perhitungan premi)\b"
+)
+
+
+def finance_category(title, description=""):
+    """Specific job functions first. A degree or employment benefit is insufficient."""
+    if re.search(
+        r"\b(?:sales|marketer|telesales|telemarketing|agen asuransi|insurance agent|relationship manager)\b",
+        title,
+    ):
+        return None
+    if re.search(r"\b(?:aktuar|actuar)", title):
+        return "Aktuaria"
+    if re.search(r"\b(?:kredit|credit|loan|lending)\b", title) and re.search(
+        r"underwrit|risk|risiko|analis|analyst|review|assess|scoring|strategy", title
+    ):
+        return "Risk & Kredit"
+    if re.search(r"\bunderwrit|seleksi risiko asuransi", title):
+        return "Underwriting"
+    if TECHNICAL.search(title) and (
+        INSURANCE.search(title)
+        or re.search(
+            r"\b(?:actuar\w*|aktuar\w*|life insurance|general insurance|asuransi jiwa|reinsurance|reasuransi|insurance products?|produk asuransi|mortality|premiums?|premi|ifrs ?17|psak ?117)\b",
+            description,
+        )
+    ):
+        return "Aktuaria"
+    if re.search(
+        r"\b(?:analyst|analis|associate|intern|staff|staf|specialist|officer|consultant|konsultan)\b",
+        title,
+    ):
+        if re.search(
+            r"\b(?:actuarial (?:pricing|valuation|reserving|modelling|modeling|calculations?|analysis)|valuasi aktuaria|perhitungan (?:premi|cadangan teknis)|loss reserving|cadangan klaim)\b",
+            description,
+        ):
+            return "Aktuaria"
+        if re.search(
+            r"\b(?:perform|conduct|melakukan) (?:credit (?:assessment|analysis)|analisis kredit)\b",
+            description,
+        ):
+            return "Risk & Kredit"
+    if re.search(
+        r"\b(?:alm|asset (?:and )?liabilit(?:y|ies) management|treasury|tresuri|tresuri bank|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
+        title,
+    ):
+        return "Perbankan"
+    if re.search(
+        r"\b(?:risk|risiko|resiko|fraud analyst|credit analysis|credit officer)\b",
+        title,
+    ):
+        return "Risk & Kredit"
+    return None
 
 
 def match(title, description, location):
@@ -118,6 +179,12 @@ def match(title, description, location):
         r"\b(?:us|uk|eu|canada|australia|india)[ -]only\b|must (?:reside|be (?:based|located)) in (?:the )?(?:us|united states|uk|canada|india|europe|australia)\b",
         description,
     ):
+        return None
+    title = clean(re.sub(r"[-–—/&]+", " ", title))
+    if re.search(
+        r"\b(?:sales|telesales|telemarketing|banking advisor|insurance agent|agen asuransi)\b",
+        title,
+    ) and not PROGRAM.search(title):
         return None
     # Read the lower end of a range once. Avoid treating a degree duration,
     # company age or a maximum age as a required employment minimum.
@@ -142,30 +209,22 @@ def match(title, description, location):
         return None
     entry = bool(
         re.search(
-            r"\b(?:fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
+            r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
             description + " " + title,
         )
     )
-    program = bool(
-        re.search(
-            r"\b(?:odp|bflp|mdp|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|graduate (?:trainee|programme?)|officer development|management development|credit analyst program|relationship officer program|wealth management program|banker[s']? trainee|junior|intern(?:ship)?|magang)\b",
-            title,
-        )
+    program = PROGRAM.search(title)
+    junior = re.search(
+        r"\b(?:credit analyst program|relationship officer program|junior|jr|intern(?:ship)?|magang|trainee|fresh graduate)\b",
+        title,
     )
-    if not (entry or program or exp):
+    if not (entry or program or junior or exp):
         return None
-    if re.search(
-        r"\b(?:odp|bflp|mdp|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s\x27]? trainee|graduate programme?|graduate trainee|officer development|management development|wealth management program)\b",
-        title,
-    ):
+    finance = finance_category(title, description)
+    if program:
         category = "MT / ODP"
-    elif re.search(r"actuar|aktuar|insurance pricing|pricing actuary", title):
-        category = "Aktuaria"
-    elif re.search(
-        r"\brisk\b|risiko|resiko|credit analyst|credit reviewer|analis kredit|credit scoring|fraud analyst|credit strategy|credit (?:risk|analysis)|analis risiko|credit assessment|credit underwriting|credit review|credit officer|analis kredit",
-        title,
-    ):
-        category = "Risk & Kredit"
+    elif finance:
+        category = finance
     elif re.search(
         r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|data operations?|operations? analyst|analyst data|analyst business|business insights|data quality|data management analyst|mis analyst|reporting (?:officer|staff|specialist)|management information system|data (?:processing|support)|analisa data|analitik data|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
         title,
@@ -180,6 +239,12 @@ def match(title, description, location):
         return None
     score = (
         75
+        + (
+            5
+            if category
+            in {"Aktuaria", "Perbankan", "Underwriting", "Risk & Kredit", "MT / ODP"}
+            else 0
+        )
         + (
             10
             if re.search(

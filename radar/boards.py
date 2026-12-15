@@ -4,16 +4,16 @@ import re
 from datetime import date
 from urllib.parse import urlsplit
 
-from radar.core import clean, match, today
+from radar.core import clean, match, today, finance_category, PROGRAM
 
 # Minimum seconds between requests, maximum details per run.
 # Local ceilings. Never replace stricter site directives or Retry-After.
 LIMITS = {
     "LinkedIn": (4, 6),
     "JobStreet": (4, 6),
-    "Glints": (3, 18),
+    "Glints": (3, 30),
     "Kalibrr": (4, 6),
-    "Dealls": (3, 16),
+    "Dealls": (3, 25),
     "Danamon": (3, 10),
     "BCA": (3, 9),
     "BNP Paribas": (4, 6),
@@ -27,13 +27,44 @@ PATHS = {
     "Dealls": r"/(?:en/)?loker/[^/]+~[^/]+",
     "Danamon": r"/job/[^/]+/\d+",
     "BCA": r"/candidate/id/career/[^/]+",
-    "BNP Paribas": r"/en/careers/job-offer/[^/]+",
+    "BNP Paribas": r"/en/(?:jobs|careers/job-offer)/[^/]+",
     "Xendit · Karier": r"/xendit/jobs/\d+",
 }
 
 
 def detail_url(name, url):
     return bool(re.fullmatch(PATHS[name], urlsplit(url).path.rstrip("/"), re.I))
+
+
+def balanced(candidates, labels):
+    """Interleave promising roles before rotation so one search cannot fill the budget."""
+    queues = {}
+    tail = []
+    for url, rank in sorted(candidates.items(), key=lambda pair: pair[1]):
+        hint = clean(
+            labels.get(url, "") + " " + re.sub(r"[-_/]+", " ", urlsplit(url).path)
+        ).lower()
+        group = finance_category(hint) or (
+            "MT / ODP" if PROGRAM.search(hint) else "other"
+        )
+        if rank == 3 or (group == "other" and rank > 1):
+            tail.append(url)
+        else:
+            queues.setdefault(group, []).append(url)
+    order = (
+        "Aktuaria",
+        "Underwriting",
+        "Perbankan",
+        "Risk & Kredit",
+        "MT / ODP",
+        "other",
+    )
+    result = []
+    for i in range(max(map(len, queues.values()), default=0)):
+        for group in order:
+            if i < len(queues.get(group, ())):
+                result.append(queues[group][i])
+    return result + tail
 
 
 def priority(url, label):
@@ -149,8 +180,29 @@ def danamon(soup):
         return "Bank Danamon", location, clean(detail.get_text(" ", strip=True)), {}
 
 
+def bnpp(soup):
+    if not soup.h1:
+        return
+    title = clean(soup.h1.get_text(" ", strip=True))
+    body = clean(soup.get_text(" ", strip=True)).partition(title)[2]
+    header, marker, description = body.partition("Apply for this job")
+    place = re.search(r"\b(?:[A-Z]{2}-[\w-]+|Indonesia|Jakarta|Bandung)\b", header)
+    if marker and place:
+        return (
+            "BNP Paribas",
+            place[0],
+            clean(description.split("Apply for this job")[0]),
+            {},
+        )
+
+
 def employer_job(name, url, soup):
-    parser = {"Danamon": danamon, "BCA": bca, "Xendit · Karier": xendit}.get(name)
+    parser = {
+        "BNP Paribas": bnpp,
+        "Danamon": danamon,
+        "BCA": bca,
+        "Xendit · Karier": xendit,
+    }.get(name)
     if not parser:
         return
     result = parser(soup)

@@ -89,14 +89,14 @@ class Boards(unittest.TestCase):
             reply(),
             reply(200, board),
             reply(200, "<div>unknown</div>"),
-            reply(200, board),
+            *[reply(200, board) for _ in BOARDS["Dealls"][2:]],
             reply(200, ld()),
         ]
         with patch.object(Client, "get", side_effect=pages) as get:
             jobs, info = collect_source("Dealls", [], 0)
         self.assertEqual(
             (len(jobs), info["status"], info["unrecognized"], get.call_count),
-            (1, "parse_error", [1], 5),
+            (1, "parse_error", [1], len(BOARDS["Dealls"]) + 2),
         )
 
     def test_invalid_deadline_is_not_a_closed_job(self):

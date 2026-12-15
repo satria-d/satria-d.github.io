@@ -1,13 +1,14 @@
 """Public-source collectors. Errors are recorded and never treated as job closure."""
 
 import json
+import time
 import re
 from html import unescape
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from radar.boards import LIMITS, detail_url, employer_job, priority
+from radar.boards import LIMITS, balanced, detail_url, employer_job, priority
 from radar.core import (
     canonical,
     clean,
@@ -37,6 +38,11 @@ BOARDS = {
         "https://glints.com/id/explore/aktuaria",
         "https://glints.com/id/explore/actuarial-analyst/in-dki-jakarta",
         "https://glints.com/id/find-jobs/loker-teller-bank-bandung",
+        "https://glints.com/id/site/explore/underwriting/full-time",
+        "https://glints.com/id/job-category/finance/insurance",
+        "https://glints.com/id/explore/credit-analyst/full-time",
+        "https://glints.com/id/explore/treasury-operation-bank/in-dki-jakarta",
+        "https://glints.com/id/explore/treasury-operations/in-dki-jakarta",
     ],
     "Kalibrr": [
         "https://www.kalibrr.id/job-board/te/data-analyst",
@@ -46,10 +52,18 @@ BOARDS = {
         "https://dealls.com/loker/posisi/loker-data-analyst",
         "https://dealls.com/loker/posisi/loker-business-analyst",
         "https://dealls.com/loker/lokasi/loker-bandung",
+        "https://dealls.com/loker/industri/loker-bank",
+        "https://dealls.com/loker/posisi/loker-bank",
+        "https://dealls.com/loker/industri/loker-asuransi",
+        "https://dealls.com/karir/ifg-life",
+        "https://dealls.com/karir/bni-life-insurance",
+        "https://dealls.com/karir/allianz-life-indonesia",
     ],
     "Danamon": ["https://careers.danamon.co.id/search/"],
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
-    "BNP Paribas": ["https://group.bnpparibas/en/careers/all-job-offers/indonesia"],
+    "BNP Paribas": [
+        "https://apac.bnpparibas/en/work-with-us/apply-now/our-opportunities/"
+    ],
     "Xendit · Karier": ["https://job-boards.greenhouse.io/xendit"],
 }
 CLOSED = re.compile(
@@ -161,6 +175,12 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
     ):
         # A stale search link cannot change the state of an existing vacancy.
         return {"skip": "inactive"}
+    if board == "Dealls" and re.search(
+        r"\b(?:lowongan ini (?:sudah|telah) ditutup|ditutup)\b",
+        re.split("deskripsi pekerjaan|job description", body, flags=re.I)[0][:1200],
+        re.I,
+    ):
+        return {"skip": "inactive"}
     parsed = employer_job(board, url, soup)
     if parsed and (include_filtered or "match" in parsed):
         return parsed
@@ -225,6 +245,24 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
                         extra.append(
                             f"Minimum {(months + 11) // 12} years of experience"
                         )
+            if (
+                board in {"Glints", "Dealls"}
+                and heading
+                and clean(heading.get_text(" ", strip=True)).casefold()
+                == title.casefold()
+            ):
+                header = re.split(
+                    r"deskripsi pekerjaan|job description|tentang pekerjaan|lowongan serupa|similar jobs",
+                    body.partition(title)[2],
+                    flags=re.I,
+                )[0][:500]
+                experience = re.search(
+                    r"\b(?:min\.?\s*)?(?:fresh ?grad(?:uate)?s?|less than a year|kurang dari (?:setahun|1 tahun)|\d{1,2}\+?(?:\s*[-–]\s*\d+)?\s*(?:years?|tahun)(?: of)?(?: experience)?)\b",
+                    header,
+                    re.I,
+                )
+                if experience:
+                    extra.append("Work experience: " + experience[0])
             desc = clean(" ".join(extra + [desc]))
             loc = location_text(p.get("jobLocation"))
             if board == "Danamon" and not loc:
@@ -305,7 +343,10 @@ def collect_source(name, old, offset, limit=None):
     interval, cap = LIMITS[name]
     limit = min(cap, limit) if limit is not None else cap
     client = Client(min_interval=interval)
-    boards = BOARDS[name]
+    boards = list(BOARDS[name])
+    labels = {}
+    if name in {"Glints", "Dealls"}:
+        client.end = time.monotonic() + 175
     host = origin(boards[0])
     client.check_policy(boards[0])
     candidates = {}
@@ -326,7 +367,7 @@ def collect_source(name, old, offset, limit=None):
             raise FetchError("blocked")
         empty = bool(
             re.search(
-                r"\b(no jobs found|tidak ada lowongan ditemukan|no open positions|no matching jobs|belum ada lowongan)\b",
+                r"\b(no jobs found|tidak ada lowongan ditemukan|no open positions|no matching jobs|belum ada lowongan|tidak ada lowongan|belum ada pekerjaan|tidak ada pekerjaan|no job openings|no vacancies|0 job offers)\b",
                 soup.get_text(" ", strip=True),
                 re.I,
             )
@@ -335,16 +376,29 @@ def collect_source(name, old, offset, limit=None):
         for a in soup.select("a[href]"):
             try:
                 u = canonical(urljoin(response.url or board, a["href"]))
+                if (
+                    name == "BNP Paribas"
+                    and re.fullmatch(re.escape(boards[0]) + r"page/[2-5]", u)
+                    and u + "/" not in boards
+                ):
+                    boards.append(u + "/")
                 if origin(u) == host and detail_url(name, u):
                     recognized = True
-                    rank = priority(u, a.get_text(" ", strip=True))
+                    label = a.get_text(" ", strip=True)
+                    if len(label) > len(labels.get(u, "")):
+                        labels[u] = label
+                    rank = priority(u, label)
                     candidates[u] = min(candidates.get(u, 3), rank)
             except (ValueError, FetchError):
                 continue
         if not recognized:
             unrecognized.append(board_index)
             problem = problem or FetchError("parse_error")
-    candidates = dict(sorted(candidates.items(), key=lambda x: x[1]))
+    candidates = (
+        balanced(candidates, labels)
+        if name in {"Glints", "Dealls"}
+        else sorted(candidates, key=candidates.get)
+    )
     lookup = {}
     for row in old:
         url = url_of(row)
