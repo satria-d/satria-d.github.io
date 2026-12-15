@@ -592,6 +592,18 @@ function setup() {
             reason + (Number.isInteger(s.http) ? ' · HTTP ' + s.http : ''),
           ),
         );
+        const causes = {
+          redirect_loop: 'Tautan mengarah kembali ke alamat yang sama.',
+          redirect_limit: 'Lebih dari dua pengalihan.',
+          redirect_host: 'Pengalihan ke host lain dihentikan.',
+          redirect_wait: 'Server meminta jeda sebelum pengalihan.',
+          robots_path: 'Aturan robot membatasi jalur ini.',
+          robots_html: 'Berkas aturan robot tidak terbaca.',
+        };
+        if (s.stage === 'robots')
+          info.append(el('small', 'Terhenti saat memeriksa robots.txt.'));
+        if (typeof s.reason === 'string' && Object.hasOwn(causes, s.reason))
+          info.append(el('small', causes[s.reason]));
         if (Number.isInteger(s.found) && s.found > 0)
           info.append(el('small', s.found + ' hasil parsial'));
         if (s.lastSuccess)
@@ -815,6 +827,14 @@ export function card(j) {
   }
   if (sourcesOf(j).includes('Jobs Every Hour'))
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
+  if (j.actuarialCredential === true)
+    article.append(
+      el(
+        'small',
+        'Iklan menyebut kualifikasi profesi aktuaria tingkat Fellow. Periksa apakah wajib sebelum melamar.',
+        'verification',
+      ),
+    );
   if (j.experienceEvidence === 'title')
     article.append(
       el(

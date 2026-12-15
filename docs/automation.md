@@ -1,5 +1,7 @@
 # Radar Karier 2.0 · otomatisasi pencarian
 
+> Catatan historis untuk sampel pukul 15.33 WIB. Lihat [pengukuran terbaru, perubahan batas dan aktivasi](finance.md) sebelum menggunakan panduan di bawah.
+
 15 Desember 2026 WIB · [PR #1](https://github.com/satria-d/satria-d.github.io/pull/1) · [CI terkini](https://github.com/satria-d/satria-d.github.io/pull/1/checks) · [sampel sebelumnya](coverage.md) · [audit awal](stability.md)
 
 ## Rekomendasi

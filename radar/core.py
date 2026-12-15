@@ -272,9 +272,15 @@ def match(title, description, location):
         )
         + (5 if re.search("bandung|jakarta|remote", location) else 0)
     )
+    specialist = category == "Aktuaria" and bool(
+        re.search(
+            r"\b(?:fellowship|fellow of|fsai|fsa|fia|fellow aktuaris)\b", description
+        )
+    )
     return {
+        "actuarialCredential": specialist,
         "category": category,
-        "match": score,
+        "match": score - (15 if specialist else 0),
         "eligibility": "Cek syarat program dan pengalaman pada sumber."
         if not entry and not exp
         else "Indikasi fresh graduate atau pengalaman awal. Cek syarat lengkap pada sumber.",
@@ -341,18 +347,21 @@ def merge(previous, updates, timestamp):
         )
 
     by_url = {identity(j): j for j in rows if url_of(j)}
+    protected = {
+        url_of(j)
+        for j in rows
+        if url_of(j) and (j.get("closed") or j.get("verification") != "snippet")
+    }
     for incoming in updates:
         if not valid_job(incoming):
             continue
         uid = identity(incoming)
         old = by_url.get(uid, {})
         # A summary cannot re-open a closed job or downgrade a detailed verification.
-        if (
-            old
-            and incoming.get("verification") == "snippet"
-            and (old.get("closed") or old.get("verification") != "snippet")
-        ):
+        if incoming.get("verification") == "snippet" and uid[0] in protected:
             continue
+        if incoming.get("verification") != "snippet" or incoming.get("closed"):
+            protected.add(uid[0])
         row = {
             **old,
             **{

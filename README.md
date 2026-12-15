@@ -1,6 +1,6 @@
 # Radar Karier · GitHub Pages
 
-Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [current automation, evidence and rollback](docs/automation.md) and the [initial audit](docs/stability.md). No GPT, OpenAI service, or AI API is used.
+Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [current coverage, setup and rollback](docs/finance.md) and the [initial audit](docs/stability.md). No GPT, OpenAI service, or AI API is used.
 
 ## First setup
 
@@ -16,7 +16,7 @@ Old private project `satria-d/radar-karier` remains private and retains its exis
 
 ## Source integrity
 
-The scheduled collector supports nine public HTML boards within the owner-confirmed scope, seven Lever employers, Jobicy and two RSS feeds. Source rules and actual results vary. Himalayas contributes aggregate signals only. Jooble Indonesia is optional and inactive without a regional key. See [the permission matrix, results, limitations and setup](docs/automation.md). No manual search is required to operate the collector.
+The scheduled collector supports nine public HTML boards within the owner-confirmed scope, seven Lever employers, Jobicy, two RSS feeds, YubHub and Jobs Every Hour. Source rules and actual results vary. Himalayas contributes aggregate signals only. Jooble Indonesia and dedicated job alerts stay inactive without credentials. See [results, access and setup](docs/finance.md) and the [earlier source matrix](docs/automation.md). No manual search is required to operate the collector.
 
 Robots rules and access denials stop collection. The dashboard retains history and marks unconfirmed sources. A failed request or missing result cannot close a vacancy. Only confirmed status or an explicit source deadline can archive a listing. Legacy encrypted snapshots can still display old source settings until a successful sync with the new code.
 

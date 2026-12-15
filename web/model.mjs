@@ -163,6 +163,7 @@ export function normalized(jobs, now = new Date()) {
       groups.set(k + '#' + j.url, j);
       continue;
     }
+    if (j.actuarialCredential === true) old.actuarialCredential = true;
     old.sources = [...new Set([...sourcesOf(old), ...sourcesOf(j)])].map(
       (name) => ({ name }),
     );

@@ -385,7 +385,7 @@ def collect_source(name, old, offset, limit=None):
             raise FetchError("blocked")
         empty = bool(
             re.search(
-                r"\b(no jobs found|tidak ada lowongan ditemukan|no open positions|no matching jobs|belum ada lowongan|tidak ada lowongan|belum ada pekerjaan|tidak ada pekerjaan|no job openings|no vacancies|0 job offers)\b",
+                r"\b(no jobs found|0 results|no results found|tidak ada lowongan ditemukan|no open positions|no matching jobs|belum ada lowongan|tidak ada lowongan|belum ada pekerjaan|tidak ada pekerjaan|no job openings|no vacancies|0 job offers)\b",
                 soup.get_text(" ", strip=True),
                 re.I,
             )
@@ -507,6 +507,8 @@ def health(checked, problem=None):
         "checked": checked,
         "http": problem.code,
         "wait": problem.wait,
+        **({"reason": problem.reason} if problem.reason else {}),
+        **({"stage": problem.stage} if problem.stage else {}),
     }
 
 

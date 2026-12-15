@@ -137,6 +137,8 @@ def detail(row, data):
             url=data["url"],
             source=NAME,
             verification="verified",
+            reason=fit["eligibility"]
+            + " Deskripsi lengkap dianalisis melalui Jobs Every Hour. Periksa kualifikasi pada iklan asli.",
             closed=False,
             **fit,
         )

@@ -15,7 +15,9 @@ MAX_BYTES = 6_000_000
 
 
 class FetchError(Exception):
-    def __init__(self, state, code=None, wait=0):
+    def __init__(self, state, code=None, wait=0, *, reason=None):
+        self.reason = reason
+        self.stage = None
         super().__init__(state)
         self.state, self.code, self.wait = state, code, wait
 
@@ -141,7 +143,7 @@ class Client:
         retries = 0
         while True:
             if self.robots is not None and not self.robots.can_fetch(url, AGENT):
-                raise FetchError("policy")
+                raise FetchError("policy", reason="robots_path")
             delay = max(0, self.next_read - time.monotonic())
             if delay > self.end - time.monotonic():
                 raise FetchError("unavailable", wait=delay)
@@ -169,8 +171,14 @@ class Client:
                     if payload is not None:
                         raise FetchError("blocked", code, wait)
                     dest = urljoin(url, r.headers.get("Location", ""))
-                    if dest == url or redirects >= 2 or origin(dest) != host or wait:
-                        raise FetchError("blocked", code, wait)
+                    if dest == url:
+                        raise FetchError("blocked", code, wait, reason="redirect_loop")
+                    if redirects >= 2:
+                        raise FetchError("blocked", code, wait, reason="redirect_limit")
+                    if origin(dest) != host:
+                        raise FetchError("blocked", code, wait, reason="redirect_host")
+                    if wait:
+                        raise FetchError("blocked", code, wait, reason="redirect_wait")
                     redirects += 1
                     url = dest
                     continue
@@ -199,11 +207,12 @@ class Client:
             result = self.get(urljoin(board, "/robots.txt"))
         except FetchError as err:
             if err.code != 404 or err.wait:
+                err.stage = "robots"
                 raise
             rules = ""
         else:
             if result.text.lstrip().startswith("<"):
-                raise FetchError("policy")
+                raise FetchError("policy", reason="robots_html")
             rules = result.text
         self.robots = Protego.parse(rules)
         self.host = origin(board)

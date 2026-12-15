@@ -292,3 +292,85 @@ class Alternatives(unittest.TestCase):
             self.assertEqual((len(rows), s["status"]), (1, "ok"))
             mail.select.assert_called_once_with("RadarKarier", readonly=True)
             self.assertIn("BODY.PEEK", str(mail.uid.call_args))
+
+
+class Safety(unittest.TestCase):
+    def test_professional_qualification(self):
+        base = "At least two years of relevant experience in actuarial pricing."
+        fit = match("Pricing Strategy Specialist", base, "Jakarta")
+        credential = match(
+            "Pricing Strategy Specialist",
+            base + " Fellowship of a recognized actuarial professional body.",
+            "Jakarta",
+        )
+        self.assertTrue(credential["actuarialCredential"])
+        self.assertLess(credential["match"], fit["match"])
+
+    def test_same_url_changed_summary(self):
+        old = parse_detail("https://example.org/job", ld())
+        old["closed"] = True
+        self.assertEqual(
+            merge(
+                [old],
+                [
+                    {
+                        **old,
+                        "title": "New title",
+                        "closed": False,
+                        "verification": "snippet",
+                    }
+                ],
+                now(),
+            ),
+            [old],
+        )
+
+    def test_public_protocol_methods_only(self):
+        client = Client()
+        client.host = "jobseveryhour.com"
+        client.robots = Protego.parse("")
+        with patch("requests.post") as post:
+            for payload in (
+                {"method": "bad"},
+                {"method": "tools/call", "params": {"name": "other"}},
+            ):
+                with self.assertRaises(FetchError):
+                    client.get(published.URL, payload=payload)
+            post.assert_not_called()
+
+    def test_stream_json_and_identity(self):
+        for stream in ("", "data: "):
+            client = Client()
+            client.host = "jobseveryhour.com"
+            with patch.object(
+                client,
+                "get",
+                side_effect=[
+                    reply(200, stream + '{"id":1,"result":{}}'),
+                    FetchError("unavailable", 202),
+                    reply(
+                        200,
+                        stream + '{"id":3,"result":{"structuredContent":{"jobs":[]}}}',
+                    ),
+                    reply(200, stream + '{"id":55,"result":{}}'),
+                ],
+            ):
+                source = published.Published(client)
+                self.assertEqual(
+                    source.read("search_jobs", query="actuary"), {"jobs": []}
+                )
+                with self.assertRaises(FetchError):
+                    source.read("get_job", job="unknown")
+
+    def test_redirection_reports_phase_without_target(self):
+        with patch(
+            "requests.get",
+            return_value=reply(301, Location="https://other.example/hidden"),
+        ) as request:
+            _, status = collect_one(("BNP Paribas", None), [], 0, {}, now())
+            request.assert_called_once()
+        self.assertEqual(
+            (status["stage"], status["reason"], status["http"]),
+            ("robots", "redirect_host", 301),
+        )
+        self.assertNotIn("hidden", str(status))
