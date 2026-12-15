@@ -35,9 +35,9 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python tests/browser.py
-      - name: Check documented category RSS once
+      - name: Evaluate country filter without retaining listings
         if: github.event_name == 'pull_request' && github.event.number == 1 && github.run_attempt == 1
-        run: python -W ignore coverage_sample.py --remotive-only
+        run: python -W ignore coverage_sample.py --country-check
   prepare:
     needs: verify
     outputs:
