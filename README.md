@@ -1,6 +1,6 @@
 # Radar Karier · GitHub Pages
 
-Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [audit, measurements and rollback](docs/stability.md). No GPT, OpenAI service, or AI API is used.
+Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [current coverage, evidence and rollback](docs/coverage.md) and the [initial audit](docs/stability.md). No GPT, OpenAI service, or AI API is used.
 
 ## First setup
 
@@ -16,7 +16,9 @@ Old private project `satria-d/radar-karier` remains private and retains its exis
 
 ## Source integrity
 
-Automated sources include two Lever feeds, Xendit via the Greenhouse Job Board API, and eligible public pages for Kalibrr, Dealls, Danamon, BCA and BNP Paribas. JobStreet, LinkedIn and Glints are manual links only. Their retained vacancies can become stale. Check the original vacancy before applying. A failed request or missing search result never constitutes proof of closure.
+Ten configured inputs supply individual listings. Seven employer boards share the Lever host. Jobicy, We Work Remotely and Remotive supply remote listings. A separate Himalayas scan keeps only category counts and links to searches. It contributes neither archived vacancies nor successful collection timestamps. See [source decisions and limits](docs/coverage.md) before adding a feed.
+
+Twelve sources, including JobStreet, LinkedIn, Glints and Xendit, have manual links only. Their history can become stale. Check the original vacancy before applying. No closure is inferred from a failed request or a missing search result. An explicit source deadline or confirmed closed status can move a vacancy to the archive.
 
 Health information and retry windows stay inside the encrypted snapshot. On a total outage only metadata changes. If every source is on cooldown the encrypted file stays unchanged. Code pushes reuse the committed snapshot. Scheduled and manual main runs can refresh it. Pull requests run checks only.
 
