@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 3
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -35,6 +36,12 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python tests/browser.py
+      - name: Measure authorized public feeds once (counts only)
+        if: github.event_name == 'pull_request' && github.event.number == 1 && github.run_attempt == 1
+        timeout-minutes: 5
+        run: |
+          git show f12dd9bad06cc9c1306e482a0b44beed8eea25d9:radar/core.py > old_matcher.py
+          python -W ignore coverage_sample.py
   prepare:
     needs: verify
     outputs:

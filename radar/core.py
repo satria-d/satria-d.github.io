@@ -86,71 +86,79 @@ def sourced_date(value):
         return None
 
 
+DOMESTIC = re.compile(
+    r"\b(?:indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|jabodetabek|jawa (?:barat|timur|tengah)|west java|south jakarta|batam|malang|bsd city)\b",
+    re.IGNORECASE,
+)
+GLOBAL = re.compile(
+    r"^(?:(?:remote|work from home)[ ,/()–-]*)?(?:worldwide|global|anywhere(?: in the world)?|worldwide remote)[ )]*$",
+    re.IGNORECASE,
+)
+
+
+def eligible_location(location):
+    return bool(DOMESTIC.search(clean(location)) or GLOBAL.fullmatch(clean(location)))
+
+
 def match(title, description, location):
     title, description, location = (
         clean(x).lower() for x in (title, description, location)
     )
-    if re.search(
-        r"\b(senior|sr\.?|principal|head|director|vp|chief|manager|supervisor|lead)\b",
+    if not eligible_location(location) or re.search(
+        r"\b(senior|sr|principal|head|director|vp|chief|manager|supervisor|lead|staff engineer)\b",
         title,
-    ) and not re.search(r"junior|trainee|management development", title):
-        return None
-    required = re.findall(
-        r"(?:minimum|minimal|min\.?|at least|minimum of)\s*(\d+)\s*(?:[-–]\s*\d+)?\s*\+?\s*(?:years?|tahun)",
-        description,
-    )
-    ranges = re.findall(
-        r"\b(\d+)\s*[-–]\s*(\d+)\s*(?:years?|tahun)(?:\s+of)?\s*(?:relevant |working |work )?(?:experience|pengalaman)",
-        description,
-    )
-    # Avoid counting the upper bound of a range as an independent minimum.
-    single = re.sub(r"\b(\d+)\s*[-–]\s*\d+(?=\s*(?:years?|tahun))", r"\1", description)
-    direct = re.findall(
-        r"\b(\d+)\+?\s*(?:years?|tahun)(?:\s+of)?\s*(?:relevant |working |work |professional )?(?:experience|pengalaman)",
-        single,
-    )
-    if (
-        any(int(n) > 2 for n in required)
-        or any(int(a) > 2 for a, b in ranges)
-        or any(int(n) > 2 for n in direct)
-    ):
-        return None
-    early = (
-        bool(
-            re.search(
-                r"fresh\s*grad|lulusan baru|recent graduate|no (?:prior )?(?:professional )?experience|entry.level|pengalaman kurang dari",
-                description + " " + title,
-            )
-        )
-        or any(int(n) <= 2 for n in required)
-        or any(int(a) <= 2 for a, b in ranges)
-    )
-    if not early:
-        return None
-    if not re.search(
-        r"indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|remote",
-        location,
     ):
         return None
     if re.search(
-        r"odp|bflp|management trainee|bankers trainee|graduate program|graduate programme|officer development|management development|wealth management program",
+        r"\b(?:us|uk|eu|canada|australia|india)[ -]only\b|must (?:reside|be (?:based|located)) in (?:the )?(?:us|united states|uk|canada|india|europe|australia)\b",
+        description,
+    ):
+        return None
+    # Read the lower end of a range once. Avoid treating a degree duration,
+    # company age or a maximum age as a required employment minimum.
+    exp = re.findall(
+        r"\b(\d{1,3})\s*\+?\s*(?:[-–—]|to|sampai)?\s*(?:\d+\s*)?(?:years?|yrs?|tahun)\b(?:\s+of)?(?:\s+(?:prior|relevant|working|work|professional|related|industry|hands-on)){0,3}\s+(?:experience|pengalaman)\b",
+        description,
+    )
+    exp += re.findall(
+        r"(?:minimum(?: of)?|minimal|min\.?|at least|pengalaman(?: kerja)?(?: minimal)?|experience(?: of)?)\s*[:=]?\s*(\d{1,3})\s*(?:[-–—]\s*\d+)?\s*\+?\s*(?:years?|yrs?|tahun)\b",
+        description,
+    )
+    if any(int(n) > 2 for n in exp):
+        return None
+    entry = bool(
+        re.search(
+            r"\b(?:fresh\s*grad\w*|lulusan baru|recent graduates?|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari)\b",
+            description + " " + title,
+        )
+    )
+    program = bool(
+        re.search(
+            r"\b(?:odp|bflp|management trainee|graduate (?:trainee|programme?)|officer development|management development|banker[s']? trainee|junior|intern(?:ship)?|magang)\b",
+            title,
+        )
+    )
+    if not (entry or program or exp):
+        return None
+    if re.search(
+        r"\b(?:odp|bflp|management trainee|banker[s\x27]? trainee|graduate programme?|graduate trainee|officer development|management development|wealth management program)\b",
         title,
     ):
         category = "MT / ODP"
     elif re.search(r"actuar|aktuar|underwrit|insurance pricing", title):
         category = "Aktuaria"
     elif re.search(
-        r"risk|risiko|credit analyst|credit reviewer|analis kredit|credit scoring",
+        r"risk|risiko|credit analyst|credit reviewer|analis kredit|credit scoring|fraud analyst|credit strategy|credit (?:risk|analysis)|analis risiko",
         title,
     ):
         category = "Risk & Kredit"
     elif re.search(
-        r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|analis data|data reporting",
+        r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
         title,
     ):
         category = "Data & BI"
     elif re.search(
-        r"banking|credit operation|loan operation|market operations|settlement|teller|frontliner|staf perbankan",
+        r"banking|credit operation|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
         title,
     ):
         category = "Perbankan"
@@ -171,7 +179,10 @@ def match(title, description, location):
     return {
         "category": category,
         "match": score,
-        "eligibility": "Fresh graduate / minimum pengalaman ≤2 tahun; cek persyaratan lengkap sumber.",
+        "eligibility": "Cek syarat program dan pengalaman pada sumber."
+        if not entry and not exp
+        else "Indikasi fresh graduate atau pengalaman awal. Cek syarat lengkap pada sumber.",
+        "experienceEvidence": "explicit" if entry or exp else "title",
     }
 
 

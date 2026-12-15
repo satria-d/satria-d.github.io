@@ -1,0 +1,237 @@
+"""Only published postings, documented public APIs and authorized RSS feeds."""
+
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlencode
+
+from bs4 import BeautifulSoup
+from defusedxml import ElementTree
+
+from radar.collect import health
+from radar.core import clean, eligible_location, match, sourced_date, today, url_of
+from radar.http_client import Client, FetchError, origin
+
+LEVER = (
+    ("GoToGroup", "GoTo Group"),
+    ("amarbank", "Amar Bank"),
+    ("atibusinessgroup", "ATI Business Group"),
+    ("ninjavan", "Ninja Van"),
+    ("lalamove", "Lalamove"),
+    ("nium", "Nium"),
+    ("payjoy", "PayJoy"),
+)
+RSS = {
+    "Remotive": "https://remotive.com/feed",
+    "We Work Remotely": "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
+}
+JOBICY = "https://jobicy.com/api/jobs"
+REMOTE = (*RSS, "Jobicy")
+
+
+def text(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError
+    return clean(value)
+
+
+def remote_job(name, url, company, title, location, description, posted, **extras):
+    host = origin(text(url))
+    if (
+        host
+        not in {
+            "Remotive": {"remotive.com", "www.remotive.com"},
+            "We Work Remotely": {"weworkremotely.com", "www.weworkremotely.com"},
+            "Jobicy": {"jobicy.com"},
+        }[name]
+    ):
+        raise ValueError
+    title, company = text(title), text(company)
+    if not eligible_location(location):
+        return None
+    location = "Remote · " + clean(location)
+    description = clean(BeautifulSoup(text(description), "html.parser").get_text(" "))
+    fit = match(title, description, location.replace("Remote · ", ""))
+    if not fit:
+        return None
+    date = sourced_date(posted)
+    return dict(
+        url=url,
+        title=title,
+        company=company,
+        source=name,
+        location=location,
+        postedAt=date if date and date <= today().isoformat() else None,
+        evidence=description[:1800],
+        closed=False,
+        verification="verified",
+        **fit,
+        **extras,
+    )
+
+
+def jobicy_row(post):
+    listing = post["id"]
+    if type(listing) is not int or listing <= 0:
+        raise ValueError
+    levels = set(post.get("jobLevelSlugs") or [])
+    if levels.intersection({"senior", "director", "midweight"}):
+        return None
+    title = text(post["jobTitle"])
+    desc = text(post["jobDescription"])
+    if levels.intersection({"entry-level", "junior"}):
+        desc = "Entry-level. " + desc
+    expiry = post.get("expiryDate")
+    if expiry:
+        moment = datetime.fromisoformat(expiry)
+        if moment.tzinfo is None:
+            raise ValueError
+        if moment <= datetime.now(UTC):
+            return None
+    return remote_job(
+        "Jobicy",
+        post["url"],
+        post["companyName"],
+        title,
+        post["jobGeo"],
+        desc,
+        post["pubDate"],
+        listingId=listing,
+        deadline=sourced_date(expiry),
+        expiresAt=expiry,
+    )
+
+
+def status_updates(client, old, seen):
+    # Omission from the seven-day search feed is never evidence of closure.
+    by_id = {
+        j["listingId"]: j
+        for j in old
+        if isinstance(j, dict)
+        and j.get("source") == "Jobicy"
+        and type(j.get("listingId")) is int
+        and j["listingId"] > 0
+        and not j.get("closed")
+        and j["listingId"] not in seen
+        and url_of(j)
+    }
+    ids = sorted(by_id, key=lambda i: str(by_id[i].get("statusChecked", "")))[:100]
+    if not ids:
+        return []
+    payload = client.for_feed(JOBICY + "/status?ids=" + ",".join(map(str, ids))).json()
+    if payload.get("success") is not True or not isinstance(payload.get("jobs"), list):
+        raise ValueError
+    output = []
+    for item in payload["jobs"]:
+        i = item.get("id")
+        if (
+            type(i) is not int
+            or i not in ids
+            or item.get("status") not in ("active", "closed")
+        ):
+            continue
+        closed = item["status"] == "closed"
+        output.append(
+            {
+                **by_id[i],
+                "closed": closed,
+                "verification": "closed" if closed else "verified",
+                "statusChecked": datetime.now(UTC).isoformat(),
+            }
+        )
+    return output
+
+
+def rss_row(name, item):
+    def field(*keys):
+        for node in item:
+            if node.tag.split("}")[-1] in keys and node.text:
+                return clean(node.text)
+        return ""
+
+    title = field("title")
+    company = field("company", "company_name", "companyName", "creator")
+    region = field("region", "location", "candidate_required_location")
+    if ": " in title and (not company or title.startswith(company + ": ")):
+        company, title = title.split(": ", 1)
+    if not region:
+        return None
+    published = field("pubDate")
+    date = parsedate_to_datetime(published).isoformat() if published else None
+    return remote_job(
+        name,
+        field("link"),
+        company,
+        title,
+        region,
+        field("description", "encoded"),
+        date,
+    )
+
+
+def collect_remote(name, old):
+    client = Client()
+    checked = 0
+    jobs = []
+    seen = set()
+    issue = None
+    try:
+        if name in RSS:
+            raw = client.for_feed(RSS[name]).text
+            root = ElementTree.fromstring(raw, forbid_dtd=True)
+            if root.find("channel") is None:
+                raise ValueError
+            items = root.findall("./channel/item")
+            for item in items:
+                checked += 1
+                try:
+                    job = rss_row(name, item)
+                    if job:
+                        jobs.append(job)
+                except (
+                    TypeError,
+                    ValueError,
+                    KeyError,
+                    AttributeError,
+                    OverflowError,
+                    FetchError,
+                ):
+                    issue = FetchError("parse_error")
+        else:
+            params = {
+                "count": 100,
+                "level": "entry-level,junior",
+                "tag": "analyst,actuary,actuarial,risk,credit,banking,trainee,business intelligence",
+            }
+            for _ in range(3):
+                data = client.for_feed(JOBICY + "?" + urlencode(params)).json()
+                if (
+                    not isinstance(data.get("jobs"), list)
+                    or data.get("success") is False
+                ):
+                    raise ValueError
+                for row in data["jobs"]:
+                    checked += 1
+                    try:
+                        job = jobicy_row(row)
+                        if job and job["listingId"] not in seen:
+                            jobs.append(job)
+                            seen.add(job["listingId"])
+                    except (
+                        TypeError,
+                        ValueError,
+                        KeyError,
+                        AttributeError,
+                        OverflowError,
+                        FetchError,
+                    ):
+                        issue = FetchError("parse_error")
+                cursor = data.get("nextCursor")
+                if not cursor or cursor == params.get("cursor"):
+                    break
+                params["cursor"] = text(cursor)
+            jobs.extend(status_updates(client, old, seen))
+    except FetchError as err:
+        issue = err
+    except (ValueError, KeyError, TypeError, AttributeError, ElementTree.ParseError):
+        issue = FetchError("parse_error")
+    return jobs, health(checked, issue)

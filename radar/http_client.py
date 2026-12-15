@@ -6,9 +6,9 @@ import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
 
 import requests
+from protego import Protego
 
 AGENT = "RadarKarier"
 MAX_BYTES = 6_000_000
@@ -27,7 +27,7 @@ def retry_after(value):
         if value.strip().isdigit():
             return min(int(value), 10**10)
         return max(0, parsedate_to_datetime(value).timestamp() - time.time())
-    except (ValueError, OverflowError, TypeError, OSError):
+    except (ValueError, OverflowError, TypeError, OSError, IndexError):
         return 0
 
 
@@ -60,7 +60,15 @@ class Client:
     def __init__(self):
         self.end = time.monotonic() + 120
         self.robots = None
+        self.host = None
         self.next_read = 0
+
+    def for_feed(self, url):
+        if self.host is None:
+            self.check_policy(url)
+        if self.host != origin(url) or self.robots is None:
+            raise FetchError("policy")
+        return self.get(url)
 
     def _read(self, url):
         remaining = self.end - time.monotonic()
@@ -102,15 +110,17 @@ class Client:
         redirects = 0
         retries = 0
         while True:
-            if self.robots and not self.robots.can_fetch(AGENT, url):
+            if self.robots is not None and not self.robots.can_fetch(url, AGENT):
                 raise FetchError("policy")
             delay = max(0, self.next_read - time.monotonic())
             if delay > self.end - time.monotonic():
                 raise FetchError("unavailable", wait=delay)
             if delay:
                 time.sleep(delay)
-            if self.robots:
+            if self.robots is not None:
                 rate = self.robots.request_rate(AGENT)
+                if rate and (not rate.requests or rate.start_time or rate.end_time):
+                    raise FetchError("policy")
                 self.next_read = time.monotonic() + max(
                     1,
                     self.robots.crawl_delay(AGENT) or 0,
@@ -155,12 +165,13 @@ class Client:
         try:
             result = self.get(urljoin(board, "/robots.txt"))
         except FetchError as err:
-            if err.code != 404:
+            if err.code != 404 or err.wait:
                 raise
-            lines = []
+            rules = ""
         else:
-            if "<html" in result.text.lower():
+            if result.text.lstrip().startswith("<"):
                 raise FetchError("policy")
-            lines = result.text.splitlines()
-        self.robots = RobotFileParser()
-        self.robots.parse(lines)
+            rules = result.text
+        self.robots = Protego.parse(rules)
+        self.host = origin(board)
+        self.next_read = time.monotonic() + max(1, self.robots.crawl_delay(AGENT) or 0)

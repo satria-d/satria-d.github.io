@@ -342,6 +342,11 @@ def feed_job(post, slug, company, greenhouse):
         url = post["hostedUrl"]
         if not url.startswith("https://jobs.lever.co/" + slug + "/"):
             raise ValueError
+        if (
+            str(post.get("country", "")).upper() == "ID"
+            and "indonesia" not in loc.lower()
+        ):
+            loc = clean(loc + " Indonesia")
         employment = cat.get("commitment")
     if not isinstance(title, str) or not title.strip() or not isinstance(loc, str):
         raise ValueError
@@ -361,13 +366,13 @@ def feed_job(post, slug, company, greenhouse):
         }
 
 
-def collect_feed(slug, company, greenhouse=False):
+def collect_feed(slug, company, greenhouse=False, *, client=None):
     url = (
         "https://boards-api.greenhouse.io/v1/boards/" + slug + "/jobs?content=true"
         if greenhouse
         else "https://api.lever.co/v0/postings/" + slug + "?mode=json"
     )
-    payload = Client().get(url).json()
+    payload = (client or Client()).for_feed(url).json()
     posts = payload.get("jobs") if greenhouse else payload
     if not isinstance(posts, list):
         raise FetchError("parse_error")
