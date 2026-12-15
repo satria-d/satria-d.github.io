@@ -1,0 +1,166 @@
+"""Bounded, stateless HTTPS reads. Never persist exception text, URLs or cookies."""
+
+import json
+import random
+import time
+from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+from urllib.parse import urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+
+import requests
+
+AGENT = "RadarKarier"
+MAX_BYTES = 6_000_000
+
+
+class FetchError(Exception):
+    def __init__(self, state, code=None, wait=0):
+        super().__init__(state)
+        self.state, self.code, self.wait = state, code, wait
+
+
+def retry_after(value):
+    try:
+        if not value:
+            return 0
+        if value.strip().isdigit():
+            return min(int(value), 10**10)
+        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, OverflowError, TypeError, OSError):
+        return 0
+
+
+def origin(url):
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.port not in (None, 443)
+        or "\\" in url
+    ):
+        raise FetchError("blocked")
+    return parts.hostname
+
+
+@dataclass
+class Body:
+    status_code: int
+    headers: dict
+    url: str
+    text: str
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class Client:
+    def __init__(self):
+        self.end = time.monotonic() + 120
+        self.robots = None
+        self.next_read = 0
+
+    def _read(self, url):
+        remaining = self.end - time.monotonic()
+        if remaining < 1:
+            raise FetchError("unavailable")
+        with requests.get(
+            url,
+            timeout=(min(5, remaining), min(12, remaining)),
+            headers={
+                "User-Agent": AGENT
+                + "/1.0 (personal career tracker; public pages only)",
+                "Accept": "application/json,text/html,text/plain",
+            },
+            allow_redirects=False,
+            stream=True,
+        ) as r:
+            if r.status_code != 200:
+                return r
+            body = bytearray()
+            for chunk in r.iter_content(65536):
+                if time.monotonic() > self.end or len(body) + len(chunk) > MAX_BYTES:
+                    raise FetchError("unavailable")
+                body.extend(chunk)
+            # Build a buffered response without relying on private requests attributes.
+            return Body(
+                r.status_code,
+                r.headers,
+                r.url,
+                bytes(body).decode(
+                    r.encoding
+                    if r.encoding and r.encoding.lower() != "iso-8859-1"
+                    else "utf-8",
+                    errors="replace",
+                ),
+            )
+
+    def get(self, url):
+        host = origin(url)
+        redirects = 0
+        retries = 0
+        while True:
+            if self.robots and not self.robots.can_fetch(AGENT, url):
+                raise FetchError("policy")
+            delay = max(0, self.next_read - time.monotonic())
+            if delay > self.end - time.monotonic():
+                raise FetchError("unavailable", wait=delay)
+            if delay:
+                time.sleep(delay)
+            if self.robots:
+                rate = self.robots.request_rate(AGENT)
+                self.next_read = time.monotonic() + max(
+                    1,
+                    self.robots.crawl_delay(AGENT) or 0,
+                    rate.seconds / max(rate.requests, 1) if rate else 0,
+                )
+            try:
+                r = self._read(url)
+                code = r.status_code
+                wait = retry_after(r.headers.get("Retry-After"))
+                if code == 200:
+                    return r
+                if code in (401, 403, 407, 451):
+                    raise FetchError("blocked", code, wait)
+                if code in (301, 302, 303, 307, 308):
+                    dest = urljoin(url, r.headers.get("Location", ""))
+                    if dest == url or redirects >= 2 or origin(dest) != host or wait:
+                        raise FetchError("blocked", code, wait)
+                    redirects += 1
+                    url = dest
+                    continue
+                if code not in (408, 429) and not 500 <= code < 600:
+                    raise FetchError("unavailable", code, wait)
+            except requests.exceptions.SSLError:
+                raise FetchError("unavailable") from None
+            except (
+                requests.Timeout,
+                requests.ConnectionError,
+                requests.exceptions.ChunkedEncodingError,
+            ):
+                code, wait = None, 0
+            except requests.RequestException:
+                raise FetchError("unavailable") from None
+            delay = max(wait, 2**retries + random.uniform(0, 0.5))
+            if retries >= 2 or delay > min(8, self.end - time.monotonic()):
+                raise FetchError(
+                    "rate_limited" if code == 429 else "unavailable", code, wait
+                )
+            retries += 1
+            time.sleep(delay)
+
+    def check_policy(self, board):
+        try:
+            result = self.get(urljoin(board, "/robots.txt"))
+        except FetchError as err:
+            if err.code != 404:
+                raise
+            lines = []
+        else:
+            if "<html" in result.text.lower():
+                raise FetchError("policy")
+            lines = result.text.splitlines()
+        self.robots = RobotFileParser()
+        self.robots.parse(lines)

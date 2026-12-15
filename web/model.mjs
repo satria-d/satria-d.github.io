@@ -1,30 +1,183 @@
-export const categories=['MT / ODP','Aktuaria','Risk & Kredit','Data & BI','Perbankan'];
-export const colors={'MT / ODP':'green',Aktuaria:'purple','Risk & Kredit':'blue','Data & BI':'sand',Perbankan:'teal'};
-export function relevanceScore(value){
- if(typeof value!=='number'&&typeof value!=='string'||typeof value==='string'&&!value.trim())return null;
- const score=Number(value);return Number.isFinite(score)&&score>=0&&score<=100?score:null;
+export const categories = [
+  'MT / ODP',
+  'Aktuaria',
+  'Risk & Kredit',
+  'Data & BI',
+  'Perbankan',
+];
+export const colors = {
+  'MT / ODP': 'green',
+  Aktuaria: 'purple',
+  'Risk & Kredit': 'blue',
+  'Data & BI': 'sand',
+  Perbankan: 'teal',
+};
+export function relevanceScore(value) {
+  if (
+    (typeof value !== 'number' && typeof value !== 'string') ||
+    (typeof value === 'string' && !value.trim())
+  )
+    return null;
+  const score = Number(value);
+  return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
 }
-export function today(now=new Date()){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);}
-export function daysAgo(value,now=new Date()){return value?Math.floor((Date.parse(today(now))-Date.parse(value.slice(0,10)))/86400000):null;}
-export function ageLabel(value,approx=false,now=new Date()){const days=daysAgo(value,now);if(days===null||!Number.isFinite(days)||days<0)return'Tanggal posting belum tercantum';return(approx?'≈ ':'')+(days===0?'Hari ini':days===1?'Kemarin':days<7?days+' hari lalu':days<30?Math.floor(days/7)+' minggu lalu':days<365?Math.floor(days/30)+' bulan lalu':Math.floor(days/365)+' tahun lalu');}
-export function sourcesOf(job){return [...new Set([job.source,...(job.sources||[]).map(s=>s.name)].filter(Boolean))];}
-export function normalized(jobs,now=new Date()){
- const date=today(now),groups=new Map();
- for(const raw of jobs){const j={...raw,closed:!!(raw.closed||(raw.deadline&&raw.deadline<date))};const k=[j.company,j.title,j.location].join('|').replace(/&amp;/g,'&').toLowerCase();const old=groups.get(k);if(!old||old.closed&&!j.closed)groups.set(k,j);}
- return [...groups.values()];
+const wib = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jakarta',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+export function today(now = new Date()) {
+  return wib.format(now);
 }
-export function filterJobs(jobs,{query='',category='',source='',location='',age='',scope='active',sort='fit'}={},now=new Date()){
- const text=query.toLowerCase().trim();return jobs.filter(j=>{
-  if(scope!=='all'&&j.closed!==(scope==='closed'))return false;
-  if(category&&j.category!==category)return false;
-  if(source&&!sourcesOf(j).includes(source))return false;
-  if(location&&!(j.location||'').toLowerCase().includes(location.toLowerCase()))return false;
-  if(text&&![j.title,j.company,j.location,j.category].join(' ').toLowerCase().includes(text))return false;
-  if(age==='unknown')return!j.postedAt;
-  if(age){const days=daysAgo(j.postedAt,now);if(days===null||!Number.isFinite(days)||days<0)return false;return age==='old'?days>=30:age==='0'?days===0:days<Number(age);}
-  return true;
- }).sort((a,b)=>{if(sort==='deadline')return(a.deadline||'9999').localeCompare(b.deadline||'9999');const newest=(b.postedAt||'').localeCompare(a.postedAt||'')||(b.firstSeen||'').localeCompare(a.firstSeen||'');return sort==='new'?newest:(Number(b.match)||0)-(Number(a.match)||0)||newest;});
+export function daysAgo(value, now = new Date()) {
+  return value
+    ? Math.floor(
+        (Date.parse(today(now)) - Date.parse(value.slice(0, 10))) / 86400000,
+      )
+    : null;
 }
-export function metrics(jobs,now=new Date()){
- const date=today(now),active=jobs.filter(j=>!j.closed);return {active:active.length,recent:active.filter(j=>{const n=daysAgo(j.postedAt,now);return n!==null&&n>=0&&n<7}).length,deadline:active.filter(j=>j.deadline&&j.deadline>=date&&(Date.parse(j.deadline)-Date.parse(date))/86400000<=7).length};
+export function ageLabel(value, approx = false, now = new Date()) {
+  const days = daysAgo(value, now);
+  if (days === null || !Number.isFinite(days) || days < 0)
+    return 'Tanggal posting belum tercantum';
+  return (
+    (approx ? '≈ ' : '') +
+    (days === 0
+      ? 'Hari ini'
+      : days === 1
+        ? 'Kemarin'
+        : days < 7
+          ? days + ' hari lalu'
+          : days < 30
+            ? Math.floor(days / 7) + ' minggu lalu'
+            : days < 365
+              ? Math.floor(days / 30) + ' bulan lalu'
+              : Math.floor(days / 365) + ' tahun lalu')
+  );
+}
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+function calendarDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text(value))) return null;
+  const d = new Date(value);
+  return Number.isFinite(+d) && d.toISOString().slice(0, 10) === value
+    ? value
+    : null;
+}
+export function sourcesOf(job) {
+  const names = Array.isArray(job.sources)
+    ? job.sources.map((s) => text(s?.name))
+    : [];
+  return [...new Set([text(job.source), ...names].filter(Boolean))];
+}
+export function normalized(jobs, now = new Date()) {
+  const date = today(now),
+    groups = new Map();
+  for (const raw of jobs) {
+    if (!text(raw?.title) || !text(raw?.company)) continue;
+    const j = { ...raw };
+    for (const field of [
+      'title',
+      'company',
+      'source',
+      'category',
+      'location',
+      'employment',
+      'salary',
+      'evidence',
+      'reason',
+      'url',
+      'firstSeen',
+      'lastVerified',
+    ]) {
+      j[field] = text(raw[field]);
+    }
+    j.postedAt = calendarDay(raw.postedAt);
+    j.deadline = calendarDay(raw.deadline);
+    j.closed = raw.closed === true || !!(j.deadline && j.deadline < date);
+    j.match = relevanceScore(raw.match);
+    const k = JSON.stringify([j.company, j.title, j.location])
+      .replace(/&amp;/g, '&')
+      .toLowerCase();
+    const old = groups.get(k);
+    const primary = !old || (old.closed && !j.closed) ? j : old;
+    if (old && old.closed === j.closed)
+      primary.sources = [...new Set([...sourcesOf(old), ...sourcesOf(j)])].map(
+        (name) => ({ name }),
+      );
+    groups.set(k, primary);
+  }
+  return [...groups.values()];
+}
+export function filterJobs(
+  jobs,
+  {
+    query = '',
+    category = '',
+    source = '',
+    location = '',
+    age = '',
+    scope = 'active',
+    sort = 'fit',
+  } = {},
+  now = new Date(),
+) {
+  const text = query.toLowerCase().trim();
+  return jobs
+    .filter((j) => {
+      if (scope !== 'all' && j.closed !== (scope === 'closed')) return false;
+      if (category && j.category !== category) return false;
+      if (source && !sourcesOf(j).includes(source)) return false;
+      if (
+        location &&
+        !(j.location || '').toLowerCase().includes(location.toLowerCase())
+      )
+        return false;
+      if (
+        text &&
+        ![j.title, j.company, j.location, j.category]
+          .join(' ')
+          .toLowerCase()
+          .includes(text)
+      )
+        return false;
+      if (age === 'unknown') return !j.postedAt;
+      if (age) {
+        const days = daysAgo(j.postedAt, now);
+        if (days === null || !Number.isFinite(days) || days < 0) return false;
+        return age === 'old'
+          ? days >= 30
+          : age === '0'
+            ? days === 0
+            : days < Number(age);
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sort === 'deadline')
+        return (a.deadline || '9999').localeCompare(b.deadline || '9999');
+      const newest =
+        (b.postedAt || '').localeCompare(a.postedAt || '') ||
+        (b.firstSeen || '').localeCompare(a.firstSeen || '');
+      return sort === 'new'
+        ? newest
+        : (Number(b.match) || 0) - (Number(a.match) || 0) || newest;
+    });
+}
+export function metrics(jobs, now = new Date()) {
+  const date = today(now),
+    active = jobs.filter((j) => !j.closed);
+  return {
+    active: active.length,
+    recent: active.filter((j) => {
+      const n = daysAgo(j.postedAt, now);
+      return n !== null && n >= 0 && n < 7;
+    }).length,
+    deadline: active.filter(
+      (j) =>
+        j.deadline &&
+        j.deadline >= date &&
+        (Date.parse(j.deadline) - Date.parse(date)) / 86400000 <= 7,
+    ).length,
+  };
 }

@@ -135,3 +135,12 @@ footer { margin-top:22px; border-top:1px solid var(--line); color:var(--muted); 
 .job-relevance>strong{padding:3px 8px;border:1px solid #d5e4cb;background:#edf5e7;border-radius:20px;font-size:12px;line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap}
 .job-relevance>svg{color:#4a7953}
 @media(max-width:750px){.job-meta>.job-relevance{font-size:12px}.evidence-body{padding:12px}.evidence-body li{margin:7px 0}}
+
+.source-row { grid-template-columns:34px minmax(0,1fr) auto; overflow-wrap:anywhere; }
+.source-row small { line-height:1.45; }
+.manual-link { color:var(--deep); text-decoration:underline; text-underline-offset:3px; padding:10px 0; }
+.job-card,.job-meta,.job-company { overflow-wrap:anywhere; min-width:0; }
+@media(max-width:550px) {
+  .source-row { grid-template-columns:30px minmax(0,1fr); gap:6px 10px; }
+  .source-row .source-good,.source-row .source-error { grid-column:2; justify-self:start; }
+}

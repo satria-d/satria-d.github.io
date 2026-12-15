@@ -1,31 +1,653 @@
-import {open} from './crypto.mjs';
-import {categories,colors,today,ageLabel,sourcesOf,normalized,filterJobs,metrics,relevanceScore} from './model.mjs';
-import {descriptionContent} from './description.mjs';
-const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
-const paths={radar:['M12 2a10 10 0 1 0 10 10','M12 6a6 6 0 1 0 6 6','M12 10a2 2 0 1 0 2 2','M12 12 22 2'],grid:['M3 3h7v7H3z','M14 3h7v7h-7z','M3 14h7v7H3z','M14 14h7v7h-7z'],database:['M3 6c0-4 18-4 18 0s-18 4-18 0','M3 6v12c0 4 18 4 18 0V6','M3 12c0 4 18 4 18 0'],target:['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20','M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12','M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4'],briefcase:['M3 7h18v14H3z','M8 7V3h8v4','M3 12h18','M10 12v3h4v-3'],clock:['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20','M12 6v6l4 2'],calendar:['M3 5h18v16H3z','M7 3v4M17 3v4M3 10h18'],search:['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14','m16 16 5 5'],globe:['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20','M2 12h20','M12 2c-6 5-6 15 0 20 6-5 6-15 0-20'],sort:['M7 3v18m-4-4 4 4 4-4','M17 21V3m-4 4 4-4 4 4'],pin:['M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0','M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],wallet:['M3 5h18v15H3z','M16 10h5v5h-5z','M3 5V3h15'],arrow:['M4 12h16m-6-6 6 6-6 6'],external:['M7 17 20 4M10 4h10v10','M4 4v16h16'],close:['m6 6 12 12M6 18 18 6'],filter:['M4 4h16l-6 8v7l-4 2v-9z'],sliders:['M4 5h16M4 12h16M4 19h16','M8 2v6M16 9v6M10 16v6'],refresh:['M20 10a8 8 0 0 0-14-5L3 8','M3 3v5h5','M4 14a8 8 0 0 0 14 5l3-3','M16 16h5v5'],lock:['M5 10h14v12H5z','M8 10V6a4 4 0 0 1 8 0v4','M12 15v3'],shield:['m12 2 9 4v6c0 6-9 10-9 10S3 18 3 12V6z','m8 12 3 3 5-6'],eye:['M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12','M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],down:['m6 9 6 6 6-6'],check:['m5 12 4 4L20 5']};
-export function icon(name,size=17){const s=document.createElementNS(NS,'svg');for(const [k,v]of Object.entries({viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(k,v);for(const d of paths[name]||paths.globe){const p=document.createElementNS(NS,'path');p.setAttribute('d',d);s.append(p);}return s;}
-for(const e of document.querySelectorAll('[data-icon]'))e.append(icon(e.dataset.icon));
-const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined&&text!==null)e.textContent=String(text).replace(/&amp;/g,'&');if(cls)e.className=cls;return e};
-const withIcon=(name,text,cls)=>{const e=el('span',null,cls);e.append(icon(name,15),el('span',text));return e};
-const time=v=>v?new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'}).format(new Date(v))+' WIB':'Belum tersedia';
-const date=v=>v?new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'}).format(new Date(v+'T12:00:00+07:00')):'Belum tercantum';
-let snapshot=null,jobs=[],sessionPassword='',selectedCategory='',scope='active',limit=24,busy=false,session=0;
-function notice(text=''){ $('notice').hidden=!text;$('notice').textContent=text; }
-function setPage(page){$('feed-page').hidden=page!=='feed';$('sources-page').hidden=page!=='sources';$('page-title').textContent=page==='feed'?'Lowongan':'Sumber & sinkron';for(const p of ['feed','sources']){const b=$('nav-'+p);b.classList.toggle('selected',p===page);if(p===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}}
-function lock(){session++;snapshot=null;jobs=[];sessionPassword='';$('jobs').replaceChildren();$('sources').replaceChildren();$('categories').replaceChildren();$('source').replaceChildren(el('option','Semua sumber'));$('source').options[0].value='';for(const k of ['total','week','due'])$(k).textContent='0';$('last-sync').textContent='';$('last-attempt').textContent='';$('updated').textContent='Belum tersinkron';$('password').value='';$('password').type='password';$('show-password').setAttribute('aria-pressed','false');$('show-password').setAttribute('aria-label','Tampilkan password');$('dashboard').hidden=true;$('gate').hidden=false;$('message').textContent='';notice();$('password').focus();}
-for(const k of ['lock','lock-mobile'])$(k).addEventListener('click',lock);window.addEventListener('pagehide',lock);
-$('nav-feed').addEventListener('click',()=>setPage('feed'));$('nav-sources').addEventListener('click',()=>setPage('sources'));
-$('show-password').addEventListener('click',()=>{const show=$('password').type==='password';$('password').type=show?'text':'password';$('show-password').setAttribute('aria-pressed',String(show));$('show-password').setAttribute('aria-label',show?'Sembunyikan password':'Tampilkan password');});
-async function fetchSnapshot(password){const r=await fetch('./data.enc.json',{cache:'no-store'});if(!r.ok)throw Error('unavailable');const data=await open(await r.json(),password);if(!Array.isArray(data.jobs))throw Error('schema');return data;}
-$('unlock').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;const attempt=++session;const password=$('password').value;$('submit').disabled=true;$('message').textContent='Membuka radar karier…';try{const data=await fetchSnapshot(password);if(attempt!==session)return;snapshot=data;sessionPassword=password;$('password').value='';$('password').type='password';$('show-password').setAttribute('aria-pressed','false');$('show-password').setAttribute('aria-label','Tampilkan password');$('message').textContent='';$('gate').hidden=true;$('dashboard').hidden=false;selectedCategory='';scope='active';$('search').value='';$('age').value='';$('location').value='';$('sort').value='fit';setPage('feed');setup();$('search').focus();}catch(e){if(attempt!==session)return;$('password').value='';$('message').textContent=e.message==='unavailable'?'Data belum tersedia. Tunggu sinkronisasi pertama selesai, lalu coba lagi.':'Password tidak cocok atau data belum dapat dibuka. Coba ketik ulang password dashboard.';}finally{busy=false;$('submit').disabled=false;}});
-async function refresh(quiet=false){if(!sessionPassword||busy)return;busy=true;const current=session;document.body.classList.add('page-loading');$('refresh').disabled=true;try{const data=await fetchSnapshot(sessionPassword);if(current!==session)return;const changed=data.lastAttempt!==snapshot?.lastAttempt;snapshot=data;setup();if(!quiet||changed)notice('Data tersimpan terbaru sudah dimuat. Update lowongan berjalan otomatis setiap enam jam.');}catch(e){if(current===session)notice('Pembaruan tampilan belum berhasil. Data yang sudah terbuka tetap bisa dilihat; coba lagi nanti.');}finally{busy=false;$('refresh').disabled=false;document.body.classList.remove('page-loading');}}
-$('refresh').addEventListener('click',()=>refresh());window.setInterval(()=>{if(!document.hidden)void refresh(true)},300000);
-function setup(){jobs=normalized(snapshot.jobs);const selected=$('source').value;$('source').replaceChildren(el('option','Semua sumber'));$('source').options[0].value='';for(const value of [...new Set(jobs.flatMap(sourcesOf))].sort()){const o=el('option',value);o.value=value;$('source').append(o);}$('source').value=selected||'';const stats=metrics(jobs);for(const[k,v]of[['total',stats.active],['week',stats.recent],['due',stats.deadline]])$(k).textContent=v;$('sync-dot').classList.toggle('online',!!snapshot.lastSync);$('updated').textContent=snapshot.lastSync?'Sinkron '+time(snapshot.lastSync):'Belum tersinkron';$('last-sync').textContent=time(snapshot.lastSync);$('last-attempt').textContent='Percobaan terakhir '+time(snapshot.lastAttempt);$('sources').replaceChildren();for(const s of snapshot.sources||[]){const row=el('div',null,'source-row'),logo=el('span',null,'source-icon'),info=el('div'),status=el('span',null,s.status==='ok'?'source-good':'source-error');logo.append(icon('globe',18));info.append(el('strong',s.source),el('small',time(s.at)));if(s.error)info.append(el('p',s.error,'source-error-note'));if(s.status==='ok')status.append(icon('check',14));status.append(el('span',s.status==='ok'?s.found+' ditemukan':'Belum berhasil'));row.append(logo,info,status);$('sources').append(row);}if(!(snapshot.sources||[]).length)$('sources').append(el('p','Status sumber belum tersedia.','attempt'));if(snapshot.lastSync&&Date.now()-Date.parse(snapshot.lastSync)>86400000)notice('Data belum tersinkron lebih dari 24 jam. Periksa Sumber & sinkron.');else notice();limit=24;renderCategories();render();}
-function renderCategories(){const container=$('categories');container.replaceChildren(icon('sliders'));for(const value of ['',...categories,...new Set(jobs.map(j=>j.category).filter(c=>c&&!categories.includes(c)))]){const b=el('button',value||'Semua kategori',selectedCategory===value?'selected-chip':'');b.setAttribute('aria-pressed',String(selectedCategory===value));b.addEventListener('click',()=>{selectedCategory=value;limit=24;renderCategories();render();});container.append(b);}}
-for(const id of ['search','age','source','sort','location'])$(id).addEventListener('input',()=>{limit=24;render()});
-for(const value of ['active','closed'])$('scope-'+value).addEventListener('click',()=>{scope=value;limit=24;render();});
-function reset(){selectedCategory='';for(const id of ['search','age','source','location'])$(id).value='';limit=24;renderCategories();render();}
-$('reset').addEventListener('click',reset);$('empty-reset').addEventListener('click',reset);$('clear-search').addEventListener('click',()=>{$('search').value='';limit=24;render();$('search').focus();});$('more').addEventListener('click',()=>{const start=$('jobs').children.length;limit+=24;render();const first=$('jobs').children[start]?.querySelector('h3 a');first?.focus();});
-function safeLink(url,text,cls){try{const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password)return null;const a=el('a',text,cls);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return null;}}
-export function card(j){const color=colors[j.category]||'green',article=el('article',null,'job-card'),main=el('div',null,'job-main'),company=el('div',String(j.company||'?').replace(/^PT\s+/i,'').split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase(),'company-icon '+color),title=el('div',null,'job-title-wrap'),companyLine=el('div',null,'job-company');companyLine.append(el('span',j.company),el('span','·','dot-separator'),el('span',j.source||'Karier perusahaan','source-label'));const h=el('h3');h.append(safeLink(j.url,j.title)||el('span',j.title));title.append(companyLine,h);main.append(company,title);article.append(main);const meta=el('div',null,'job-meta');const score=relevanceScore(j.match),badge=el('span',null,'job-relevance');badge.append(icon('target',15),el('span','Relevansi bidang'),el('strong',score===null?'Belum tersedia':new Intl.NumberFormat('id-ID',{maximumFractionDigits:1}).format(score)+'/100'));badge.title='Skor heuristik berdasarkan bidang, persyaratan, dan lokasi; bukan peluang diterima.';badge.setAttribute('aria-label',score===null?'Skor relevansi bidang belum tersedia':'Relevansi bidang '+score+' dari 100. Skor heuristik, bukan peluang diterima.');meta.append(badge,withIcon('pin',j.location||'Lokasi belum tercantum'));if(j.employment)meta.append(withIcon('briefcase',j.employment));meta.append(withIcon('wallet',j.salary||'Gaji belum tercantum',j.salary?'salary-known':''));article.append(meta);const dates=el('div',null,'job-dates'),posted=el('span');posted.append(icon('clock',14),el(j.postedAt?'strong':'span',ageLabel(j.postedAt,j.postedApprox)));if(j.postedAt)posted.append(el('span',date(j.postedAt),'date-detail'));dates.append(posted);const soon=j.deadline&&!j.closed&&(Date.parse(j.deadline)-Date.parse(today()))/86400000<=7;const deadline=el('span',null,soon?'soon':'');deadline.append(icon('calendar',14));if(j.deadline)deadline.append(el('span','Deadline'),el('strong',date(j.deadline)));else deadline.append(el('span','Deadline belum tercantum'));dates.append(deadline);article.append(dates);if(j.evidence||j.reason){const details=el('details',null,'evidence');details.append(el('summary','Persyaratan & kecocokan'));const body=el('div',null,'evidence-body');body.append(descriptionContent(j.evidence||j.reason));details.append(body);if(j.evidence&&j.reason){const reason=el('div',null,'evidence-body');reason.append(descriptionContent(j.reason));details.append(reason);}if(j.lastVerified)details.append(el('div','Detail diverifikasi ulang '+time(j.lastVerified),'verification'));article.append(details);}const footer=el('div',null,'job-footer'),tags=el('div',null,'job-tags');tags.append(el('span',j.category||'Lainnya','tag '+color));if(j.closed)tags.append(el('span','Arsip','tag closed'));const n=sourcesOf(j).length;if(n>1)tags.append(el('span','+'+(n-1)+' sumber','extra-sources'));footer.append(tags);const link=safeLink(j.url,'Lihat lowongan','open-link');if(link){link.append(icon('external',16));footer.append(link);}article.append(footer);return article;}
-function render(){if(!snapshot)return;const filters={query:$('search').value,category:selectedCategory,source:$('source').value,location:$('location').value,age:$('age').value,scope,sort:$('sort').value};const out=filterJobs(jobs,filters);$('count').textContent=out.length+' lowongan ditemukan';for(const value of ['active','closed']){const b=$('scope-'+value);b.classList.toggle('chosen',scope===value);b.setAttribute('aria-pressed',String(scope===value));}$('clear-search').hidden=!filters.query;$('reset').hidden=!(filters.query||filters.category||filters.source||filters.location||filters.age);$('jobs').replaceChildren(...out.slice(0,limit).map(card));$('empty').hidden=out.length>0;$('more').hidden=out.length<=limit;$('showing').textContent=out.length?'Menampilkan '+Math.min(limit,out.length)+' dari '+out.length+' lowongan · ≈ tanggal perkiraan':'';}
+import { open } from './crypto.mjs';
+import {
+  categories,
+  colors,
+  today,
+  ageLabel,
+  sourcesOf,
+  normalized,
+  filterJobs,
+  metrics,
+  relevanceScore,
+} from './model.mjs';
+import { descriptionContent } from './description.mjs';
+const $ = (id) => document.getElementById(id),
+  NS = 'http://www.w3.org/2000/svg';
+const paths = {
+  radar: [
+    'M12 2a10 10 0 1 0 10 10',
+    'M12 6a6 6 0 1 0 6 6',
+    'M12 10a2 2 0 1 0 2 2',
+    'M12 12 22 2',
+  ],
+  grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M3 14h7v7H3z', 'M14 14h7v7h-7z'],
+  database: [
+    'M3 6c0-4 18-4 18 0s-18 4-18 0',
+    'M3 6v12c0 4 18 4 18 0V6',
+    'M3 12c0 4 18 4 18 0',
+  ],
+  target: [
+    'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20',
+    'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12',
+    'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
+  ],
+  briefcase: ['M3 7h18v14H3z', 'M8 7V3h8v4', 'M3 12h18', 'M10 12v3h4v-3'],
+  clock: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20', 'M12 6v6l4 2'],
+  calendar: ['M3 5h18v16H3z', 'M7 3v4M17 3v4M3 10h18'],
+  search: ['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14', 'm16 16 5 5'],
+  globe: [
+    'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20',
+    'M2 12h20',
+    'M12 2c-6 5-6 15 0 20 6-5 6-15 0-20',
+  ],
+  sort: ['M7 3v18m-4-4 4 4 4-4', 'M17 21V3m-4 4 4-4 4 4'],
+  pin: [
+    'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0',
+    'M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  ],
+  wallet: ['M3 5h18v15H3z', 'M16 10h5v5h-5z', 'M3 5V3h15'],
+  arrow: ['M4 12h16m-6-6 6 6-6 6'],
+  external: ['M7 17 20 4M10 4h10v10', 'M4 4v16h16'],
+  close: ['m6 6 12 12M6 18 18 6'],
+  filter: ['M4 4h16l-6 8v7l-4 2v-9z'],
+  sliders: ['M4 5h16M4 12h16M4 19h16', 'M8 2v6M16 9v6M10 16v6'],
+  refresh: [
+    'M20 10a8 8 0 0 0-14-5L3 8',
+    'M3 3v5h5',
+    'M4 14a8 8 0 0 0 14 5l3-3',
+    'M16 16h5v5',
+  ],
+  lock: ['M5 10h14v12H5z', 'M8 10V6a4 4 0 0 1 8 0v4', 'M12 15v3'],
+  shield: ['m12 2 9 4v6c0 6-9 10-9 10S3 18 3 12V6z', 'm8 12 3 3 5-6'],
+  eye: [
+    'M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12',
+    'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  ],
+  down: ['m6 9 6 6 6-6'],
+  check: ['m5 12 4 4L20 5'],
+};
+export function icon(name, size = 17) {
+  const s = document.createElementNS(NS, 'svg');
+  for (const [k, v] of Object.entries({
+    viewBox: '0 0 24 24',
+    width: size,
+    height: size,
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.7,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  }))
+    s.setAttribute(k, v);
+  for (const d of paths[name] || paths.globe) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    s.append(p);
+  }
+  return s;
+}
+for (const e of document.querySelectorAll('[data-icon]'))
+  e.append(icon(e.dataset.icon));
+const el = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null)
+    e.textContent = String(text).replace(/&amp;/g, '&');
+  if (cls) e.className = cls;
+  return e;
+};
+const withIcon = (name, text, cls) => {
+  const e = el('span', null, cls);
+  e.append(icon(name, 15), el('span', text));
+  return e;
+};
+const formatter = new Intl.DateTimeFormat('id-ID', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Jakarta',
+});
+const time = (v) =>
+  typeof v === 'string' && Number.isFinite(Date.parse(v))
+    ? formatter.format(new Date(v)) + ' WIB'
+    : 'Belum tersedia';
+const dayFormatter = new Intl.DateTimeFormat('id-ID', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'Asia/Jakarta',
+});
+const date = (v) =>
+  v && Number.isFinite(Date.parse(v + 'T12:00:00+07:00'))
+    ? dayFormatter.format(new Date(v + 'T12:00:00+07:00'))
+    : 'Belum tercantum';
+let etag = '',
+  encrypted = '',
+  renderDay = '',
+  request;
+let snapshot = null,
+  jobs = [],
+  sessionPassword = '',
+  selectedCategory = '',
+  scope = 'active',
+  limit = 24,
+  busy = false,
+  session = 0;
+function notice(text = '') {
+  $('notice').hidden = !text;
+  $('notice').textContent = text;
+}
+function setPage(page) {
+  $('feed-page').hidden = page !== 'feed';
+  $('sources-page').hidden = page !== 'sources';
+  $('page-title').textContent =
+    page === 'feed' ? 'Lowongan' : 'Sumber & sinkron';
+  for (const p of ['feed', 'sources']) {
+    const b = $('nav-' + p);
+    b.classList.toggle('selected', p === page);
+    if (p === page) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+}
+function lock() {
+  session++;
+  request?.abort();
+  busy = false;
+  encrypted = etag = '';
+  $('submit').disabled = $('refresh').disabled = false;
+  document.body.classList.remove('page-loading');
+  $('search').value = '';
+  $('count').textContent = $('showing').textContent = '';
+  selectedCategory = '';
+  snapshot = null;
+  jobs = [];
+  sessionPassword = '';
+  $('jobs').replaceChildren();
+  $('sources').replaceChildren();
+  $('categories').replaceChildren();
+  $('source').replaceChildren(el('option', 'Semua sumber'));
+  $('source').options[0].value = '';
+  for (const k of ['total', 'week', 'due']) $(k).textContent = '0';
+  $('last-sync').textContent = '';
+  $('last-attempt').textContent = '';
+  $('updated').textContent = 'Belum tersinkron';
+  $('password').value = '';
+  $('password').type = 'password';
+  $('show-password').setAttribute('aria-pressed', 'false');
+  $('show-password').setAttribute('aria-label', 'Tampilkan password');
+  $('dashboard').hidden = true;
+  $('gate').hidden = false;
+  $('message').textContent = '';
+  notice();
+  $('password').focus();
+}
+for (const k of ['lock', 'lock-mobile']) $(k).addEventListener('click', lock);
+window.addEventListener('pagehide', lock);
+$('nav-feed').addEventListener('click', () => setPage('feed'));
+$('nav-sources').addEventListener('click', () => setPage('sources'));
+$('show-password').addEventListener('click', () => {
+  const show = $('password').type === 'password';
+  $('password').type = show ? 'text' : 'password';
+  $('show-password').setAttribute('aria-pressed', String(show));
+  $('show-password').setAttribute(
+    'aria-label',
+    show ? 'Sembunyikan password' : 'Tampilkan password',
+  );
+});
+async function fetchSnapshot(password) {
+  const controller = (request = new AbortController());
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  let bytes, validator;
+  try {
+    // Revalidate ciphertext using the browser HTTP cache, including ETags when available.
+    const r = await fetch('./data.enc.json', {
+      cache: 'no-cache',
+      headers: etag && snapshot ? { 'If-None-Match': etag } : {},
+      signal: controller.signal,
+      credentials: 'omit',
+      redirect: 'error',
+    });
+    if (r.status === 304 && etag && snapshot) return null;
+    validator = r.headers.get('etag') || '';
+    if (!r.ok) throw Error();
+    bytes = await r.text();
+  } catch {
+    throw Error('unavailable');
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (snapshot && encrypted === bytes) return null;
+  const data = await open(JSON.parse(bytes), password);
+  if (!Array.isArray(data?.jobs)) throw Error('schema');
+  data.sources = Array.isArray(data.sources)
+    ? data.sources.filter((s) => typeof s?.source === 'string')
+    : [];
+  return { data, bytes, validator };
+}
+$('unlock').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (busy) return;
+  busy = true;
+  const attempt = ++session;
+  const password = $('password').value;
+  $('submit').disabled = true;
+  $('message').textContent = 'Membuka radar karier…';
+  try {
+    const { data, bytes, validator } = await fetchSnapshot(password);
+    if (attempt !== session) return;
+    snapshot = data;
+    encrypted = bytes;
+    etag = validator;
+    sessionPassword = password;
+    $('password').value = '';
+    $('password').type = 'password';
+    $('show-password').setAttribute('aria-pressed', 'false');
+    $('show-password').setAttribute('aria-label', 'Tampilkan password');
+    $('message').textContent = '';
+    selectedCategory = '';
+    scope = 'active';
+    $('search').value = '';
+    $('age').value = '';
+    $('location').value = '';
+    $('sort').value = 'fit';
+    setPage('feed');
+    setup();
+    $('gate').hidden = true;
+    $('dashboard').hidden = false;
+    $('search').focus();
+  } catch (e) {
+    if (attempt !== session) return;
+    lock();
+    $('message').textContent =
+      e.message === 'unavailable'
+        ? 'Data belum tersedia. Tunggu sinkronisasi pertama selesai, lalu coba lagi.'
+        : 'Password tidak cocok atau data belum dapat dibuka. Coba ketik ulang password dashboard.';
+  } finally {
+    if (attempt === session) {
+      busy = false;
+      $('submit').disabled = false;
+    }
+  }
+});
+function summary() {
+  const automatic = snapshot.sources.filter((s) => s.status !== 'manual');
+  const failed = automatic.filter((s) => s.status !== 'ok').length;
+  const stale =
+    !Number.isFinite(Date.parse(snapshot.lastSync)) ||
+    Date.now() - Date.parse(snapshot.lastSync) > 86400000;
+  $('sync-dot').classList.toggle('online', !stale && !failed);
+  if (stale)
+    return 'Data belum tersinkron dalam 24 jam terakhir. Periksa Sumber & sinkron.';
+  if (failed)
+    return (
+      failed +
+      ' dari ' +
+      automatic.length +
+      ' sumber otomatis terganggu. Riwayat tetap tersedia. Periksa Sumber & sinkron.'
+    );
+  return '';
+}
+async function refresh(quiet = false) {
+  if (!sessionPassword || busy) return;
+  busy = true;
+  const current = session;
+  document.body.classList.add('page-loading');
+  $('refresh').disabled = true;
+  try {
+    const result = await fetchSnapshot(sessionPassword);
+    if (current !== session) return;
+    if (result) {
+      snapshot = result.data;
+      encrypted = result.bytes;
+      etag = result.validator;
+    }
+    if (result || renderDay !== today()) setup();
+    notice(
+      summary() ||
+        (quiet
+          ? ''
+          : result
+            ? 'Data terbaru sudah dimuat.'
+            : 'Data belum berubah.'),
+    );
+  } catch {
+    if (current === session)
+      notice(
+        'Pembaruan belum berhasil. Data yang sudah terbuka tetap bisa dilihat.',
+      );
+  } finally {
+    if (current === session) {
+      busy = false;
+      $('refresh').disabled = false;
+      document.body.classList.remove('page-loading');
+    }
+  }
+}
+$('refresh').addEventListener('click', () => refresh());
+window.setInterval(() => {
+  if (!document.hidden) void refresh(true);
+}, 300000);
+function setup() {
+  renderDay = today();
+  jobs = normalized(snapshot.jobs);
+  const selected = $('source').value;
+  $('source').replaceChildren(el('option', 'Semua sumber'));
+  $('source').options[0].value = '';
+  for (const value of [...new Set(jobs.flatMap(sourcesOf))].sort()) {
+    const o = el('option', value);
+    o.value = value;
+    $('source').append(o);
+  }
+  $('source').value = selected || '';
+  const stats = metrics(jobs);
+  for (const [k, v] of [
+    ['total', stats.active],
+    ['week', stats.recent],
+    ['due', stats.deadline],
+  ])
+    $(k).textContent = v;
+  $('sync-dot').classList.toggle('online', !!snapshot.lastSync);
+  $('updated').textContent = snapshot.lastSync
+    ? 'Sinkron ' + time(snapshot.lastSync)
+    : 'Belum tersinkron';
+  $('last-sync').textContent = time(snapshot.lastSync);
+  $('last-attempt').textContent =
+    'Percobaan terakhir ' + time(snapshot.lastAttempt);
+  $('sources').replaceChildren();
+  const labels = {
+    blocked: 'Akses ditolak',
+    rate_limited: 'Batas permintaan',
+    parse_error: 'Format tidak terbaca',
+    unavailable: 'Tidak tersedia',
+    policy: 'Akses dibatasi',
+    manual: 'Cek manual',
+  };
+  for (const s of snapshot.sources) {
+    const row = el('div', null, 'source-row'),
+      logo = el('span', null, 'source-icon'),
+      info = el('div'),
+      status = el(
+        'span',
+        null,
+        s.status === 'ok' ? 'source-good' : 'source-error',
+      );
+    logo.append(icon('globe', 18));
+    info.append(el('strong', s.source));
+    if (s.status === 'manual') {
+      info.append(el('small', 'Pembaruan otomatis memerlukan izin sumber.'));
+      status.append(
+        safeLink(s.manualUrl, 'Cek manual', 'manual-link') ||
+          el('span', 'Cek manual'),
+      );
+    } else {
+      info.append(el('small', 'Diperiksa ' + time(s.at)));
+      if (s.status === 'ok') {
+        status.append(
+          icon('check', 14),
+          el(
+            'span',
+            Number.isInteger(s.found) && s.found > 0
+              ? s.found + ' terverifikasi'
+              : 'Tidak ada hasil',
+          ),
+        );
+      } else {
+        const reason = Object.hasOwn(labels, s.status)
+          ? labels[s.status]
+          : 'Belum berhasil';
+        status.append(
+          el(
+            'span',
+            reason + (Number.isInteger(s.http) ? ' · HTTP ' + s.http : ''),
+          ),
+        );
+        if (s.found > 0) info.append(el('small', s.found + ' hasil parsial'));
+        if (s.lastSuccess)
+          info.append(el('small', 'Berhasil terakhir ' + time(s.lastSuccess)));
+        if (s.retryAt)
+          info.append(el('small', 'Coba lagi paling cepat ' + time(s.retryAt)));
+        if (s.failures > 1)
+          info.append(
+            el('small', s.failures + ' kali terganggu berturut-turut'),
+          );
+      }
+    }
+    row.append(logo, info, status);
+    $('sources').append(row);
+  }
+  if (!snapshot.sources.length)
+    $('sources').append(el('p', 'Status sumber belum tersedia.', 'attempt'));
+  notice(summary());
+  limit = 24;
+  renderCategories();
+  render();
+}
+function renderCategories() {
+  const container = $('categories');
+  container.replaceChildren(icon('sliders'));
+  for (const value of [
+    '',
+    ...categories,
+    ...new Set(
+      jobs.map((j) => j.category).filter((c) => c && !categories.includes(c)),
+    ),
+  ]) {
+    const b = el(
+      'button',
+      value || 'Semua kategori',
+      selectedCategory === value ? 'selected-chip' : '',
+    );
+    b.setAttribute('aria-pressed', String(selectedCategory === value));
+    b.addEventListener('click', () => {
+      selectedCategory = value;
+      limit = 24;
+      renderCategories();
+      render();
+    });
+    container.append(b);
+  }
+}
+for (const id of ['search', 'age', 'source', 'sort', 'location'])
+  $(id).addEventListener('input', () => {
+    limit = 24;
+    render();
+  });
+for (const value of ['active', 'closed'])
+  $('scope-' + value).addEventListener('click', () => {
+    scope = value;
+    limit = 24;
+    render();
+  });
+function reset() {
+  selectedCategory = '';
+  for (const id of ['search', 'age', 'source', 'location']) $(id).value = '';
+  limit = 24;
+  renderCategories();
+  render();
+}
+$('reset').addEventListener('click', reset);
+$('empty-reset').addEventListener('click', reset);
+$('clear-search').addEventListener('click', () => {
+  $('search').value = '';
+  limit = 24;
+  render();
+  $('search').focus();
+});
+$('more').addEventListener('click', () => {
+  const start = $('jobs').children.length;
+  limit += 24;
+  render();
+  const first = $('jobs').children[start]?.querySelector('h3 a');
+  first?.focus();
+});
+function safeLink(url, text, cls) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
+    const a = el('a', text, cls);
+    a.href = u.href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  } catch {
+    return null;
+  }
+}
+export function card(j) {
+  const color = Object.hasOwn(colors, j.category)
+      ? colors[j.category]
+      : 'green',
+    article = el('article', null, 'job-card'),
+    main = el('div', null, 'job-main'),
+    company = el(
+      'div',
+      String(j.company || '?')
+        .replace(/^PT\s+/i, '')
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((s) => s[0])
+        .join('')
+        .toUpperCase(),
+      'company-icon ' + color,
+    ),
+    title = el('div', null, 'job-title-wrap'),
+    companyLine = el('div', null, 'job-company');
+  companyLine.append(
+    el('span', j.company),
+    el('span', '·', 'dot-separator'),
+    el('span', j.source || 'Karier perusahaan', 'source-label'),
+  );
+  const h = el('h3');
+  h.append(safeLink(j.url, j.title) || el('span', j.title));
+  title.append(companyLine, h);
+  main.append(company, title);
+  article.append(main);
+  const meta = el('div', null, 'job-meta');
+  const score = relevanceScore(j.match),
+    badge = el('span', null, 'job-relevance');
+  badge.append(
+    icon('target', 15),
+    el('span', 'Relevansi bidang'),
+    el(
+      'strong',
+      score === null
+        ? 'Belum tersedia'
+        : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(
+            score,
+          ) + '/100',
+    ),
+  );
+  badge.title =
+    'Skor heuristik berdasarkan bidang, persyaratan, dan lokasi; bukan peluang diterima.';
+  badge.setAttribute(
+    'aria-label',
+    score === null
+      ? 'Skor relevansi bidang belum tersedia'
+      : 'Relevansi bidang ' +
+          score +
+          ' dari 100. Skor heuristik, bukan peluang diterima.',
+  );
+  meta.append(badge, withIcon('pin', j.location || 'Lokasi belum tercantum'));
+  if (j.employment) meta.append(withIcon('briefcase', j.employment));
+  meta.append(
+    withIcon(
+      'wallet',
+      j.salary || 'Gaji belum tercantum',
+      j.salary ? 'salary-known' : '',
+    ),
+  );
+  article.append(meta);
+  const dates = el('div', null, 'job-dates'),
+    posted = el('span');
+  posted.append(
+    icon('clock', 14),
+    el(j.postedAt ? 'strong' : 'span', ageLabel(j.postedAt, j.postedApprox)),
+  );
+  if (j.postedAt) posted.append(el('span', date(j.postedAt), 'date-detail'));
+  dates.append(posted);
+  const soon =
+    j.deadline &&
+    !j.closed &&
+    (Date.parse(j.deadline) - Date.parse(today())) / 86400000 <= 7;
+  const deadline = el('span', null, soon ? 'soon' : '');
+  deadline.append(icon('calendar', 14));
+  if (j.deadline)
+    deadline.append(el('span', 'Deadline'), el('strong', date(j.deadline)));
+  else deadline.append(el('span', 'Deadline belum tercantum'));
+  dates.append(deadline);
+  article.append(dates);
+  if (j.evidence || j.reason) {
+    const details = el('details', null, 'evidence');
+    details.append(el('summary', 'Persyaratan & kecocokan'));
+    const body = el('div', null, 'evidence-body');
+    body.append(descriptionContent(j.evidence || j.reason));
+    details.append(body);
+    if (j.evidence && j.reason) {
+      const reason = el('div', null, 'evidence-body');
+      reason.append(descriptionContent(j.reason));
+      details.append(reason);
+    }
+    if (j.lastVerified)
+      details.append(
+        el(
+          'div',
+          'Detail diverifikasi ulang ' + time(j.lastVerified),
+          'verification',
+        ),
+      );
+    article.append(details);
+  }
+  const footer = el('div', null, 'job-footer'),
+    tags = el('div', null, 'job-tags');
+  tags.append(el('span', j.category || 'Lainnya', 'tag ' + color));
+  if (j.closed) tags.append(el('span', 'Arsip', 'tag closed'));
+  const n = sourcesOf(j).length;
+  if (n > 1)
+    tags.append(el('span', '+' + (n - 1) + ' sumber', 'extra-sources'));
+  footer.append(tags);
+  const link = safeLink(j.url, 'Lihat lowongan', 'open-link');
+  if (link) {
+    link.append(icon('external', 16));
+    footer.append(link);
+  }
+  article.append(footer);
+  return article;
+}
+function render() {
+  if (!snapshot) return;
+  const filters = {
+    query: $('search').value,
+    category: selectedCategory,
+    source: $('source').value,
+    location: $('location').value,
+    age: $('age').value,
+    scope,
+    sort: $('sort').value,
+  };
+  const out = filterJobs(jobs, filters);
+  $('count').textContent = out.length + ' lowongan ditemukan';
+  for (const value of ['active', 'closed']) {
+    const b = $('scope-' + value);
+    b.classList.toggle('chosen', scope === value);
+    b.setAttribute('aria-pressed', String(scope === value));
+  }
+  $('clear-search').hidden = !filters.query;
+  $('reset').hidden = !(
+    filters.query ||
+    filters.category ||
+    filters.source ||
+    filters.location ||
+    filters.age
+  );
+  $('jobs').replaceChildren(...out.slice(0, limit).map(card));
+  $('empty').hidden = out.length > 0;
+  $('more').hidden = out.length <= limit;
+  $('showing').textContent = out.length
+    ? 'Menampilkan ' +
+      Math.min(limit, out.length) +
+      ' dari ' +
+      out.length +
+      ' lowongan · ≈ tanggal perkiraan'
+    : '';
+}
