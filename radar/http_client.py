@@ -88,7 +88,7 @@ class Client:
             headers={
                 "User-Agent": AGENT
                 + "/1.0 (personal career tracker; public pages only)",
-                "Accept": "application/json,text/html,text/plain",
+                "Accept": "application/json, text/event-stream" if url=="https://jobseveryhour.com/mcp" else "application/json,text/html,text/plain",
             },
             allow_redirects=False,
             stream=True,
@@ -116,8 +116,11 @@ class Client:
     def get(self, url, *, payload=None):
         host = origin(url)
         if payload is not None and (
-            self.host != "id.jooble.org"
-            or not url.startswith("https://id.jooble.org/api/")
+            not (
+                self.host=="id.jooble.org" and url.startswith("https://id.jooble.org/api/")
+                or self.host=="jobseveryhour.com" and url=="https://jobseveryhour.com/mcp" and isinstance(payload,dict)
+                and payload.get("method") in {"initialize","notifications/initialized","tools/list"}
+            )
             or self.robots is None
         ):
             raise FetchError("policy")

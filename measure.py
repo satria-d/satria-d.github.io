@@ -1,25 +1,38 @@
-"""Check new public connectors only. No history, user data, credentials, or stored rows."""
-from concurrent.futures import ThreadPoolExecutor
-from sync_jobs import collect_one,coverage
-from radar.core import now, DOMESTIC
-from radar import finance_feeds
-from collections import Counter
-import re
-totals=Counter()
-parse=finance_feeds.listing
-def sample(source,row):
-    if isinstance(row,dict) and DOMESTIC.search(str(row.get("location"))):
-        totals[source]+=1
-        if re.search("actuar|aktuar", str(row.get("title")),re.I):
-            totals[source+" actuarial"]+=1
-        if source=="YubHub" and row.get("experience_level") in ("Entry-level","entry","Junior","Entry","entry-level","junior","Entry Level","Internship","intern"):
-            totals["entry"]+=1
-    return parse(source,row)
-finance_feeds.listing=sample
-def collect(name):
-    return collect_one((name,None),[],0,{},now())
-with ThreadPoolExecutor(3) as pool:
-    for rows,status in pool.map(collect,["BNP Paribas","Jobs Every Hour","YubHub"]):
-        print("SAMPLE",status["source"],status["status"],status.get("http"),status.get("unrecognized"),status.get("discovered"),status.get("checked"),coverage(rows,[status],[]))
+"""Inspect the published Jobs Every Hour read tools and Jobiba feed format only."""
+from radar.http_client import Client,FetchError
+import json,re
 
-print("SAMPLE domestic",dict(totals))
+def inspect():
+    c=Client(4)
+    url="https://jobseveryhour.com/mcp"
+    c.check_policy(url)
+    for i,(method,params) in enumerate([
+        ("initialize",dict(protocolVersion="2025-06-18",capabilities={},clientInfo=dict(name="RadarKarier",version="1.0"))),
+        ("notifications/initialized",{}),("tools/list",{})]):
+        message=dict(jsonrpc="2.0",method=method,params=params)
+        if i!=1:message["id"]=i
+        try:
+            body=c.get(url,payload=message)
+        except FetchError as e:
+            if i==1 and e.code in (202,204):continue
+            raise
+        if i==1:continue
+        response=json.loads(body.text.strip().split("data: ")[-1])
+        if "error" in response:
+            print("SAMPLE protocol",response["error"].get("code"))
+            break
+        print("SAMPLE handshake",i,bool(body.headers.get("Mcp-Session-Id")))
+        if body.headers.get("Mcp-Session-Id"):break
+        for tool in response["result"].get("tools",[]):
+            if tool.get("name") in ("search_jobs","get_job"):
+                print("SAMPLE tool",tool["name"],[k for k in tool['inputSchema']['properties'] if re.fullmatch("[a-zA-Z_]{1,24}",k)])
+def jobiba():
+    c=Client(4)
+    for q in ("actuarial","actuary","pricing","underwriting","credit-analyst","treasury","graduate-program"):
+        data=c.for_feed("https://jobiba.com/feeds/search/country-id/q-"+q+"/feed.json").json()
+        rows=data["jobs"]
+        print("SAMPLE jobiba",q,len(rows),[k for k in rows[0] if re.fullmatch("[a-zA-Z_]{1,24}",k)] if rows else [])
+for func in [inspect,jobiba]:
+    try:func()
+    except FetchError as e:print("SAMPLE",func.__name__,e.state,e.code)
+    except Exception as e:print("SAMPLE",func.__name__,type(e).__name__)
