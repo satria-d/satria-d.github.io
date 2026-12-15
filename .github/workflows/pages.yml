@@ -35,6 +35,9 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python tests/browser.py
+      - name: Inspect permitted public listing formats once
+        if: github.event_name == 'pull_request' && github.event.number == 1 && github.run_attempt == 1
+        run: python -W ignore sample_public.py
   prepare:
     needs: verify
     outputs:
