@@ -4,7 +4,7 @@ import re
 from datetime import date
 from urllib.parse import urlsplit
 
-from radar.core import clean, match, today, finance_category, PROGRAM
+from radar.core import PROGRAM, clean, finance_category, match, today
 
 # Minimum seconds between requests, maximum details per run.
 # Local ceilings. Never replace stricter site directives or Retry-After.
@@ -224,3 +224,50 @@ def employer_job(name, url, soup):
         **dates,
         **(match(title, description, location) or {}),
     )
+
+
+def job_sitemap(client, board):
+    """Only read an advertised sitemap and its job index, on the same host."""
+    from defusedxml import ElementTree
+
+    from radar.core import canonical
+    from radar.http_client import FetchError, origin
+
+    def allowed(url):
+        try:
+            return origin(url) == origin(board) and not urlsplit(url).query
+        except (FetchError, ValueError):
+            return False
+
+    def read(url):
+        xml = client.get(url).text
+        try:
+            return ElementTree.fromstring(xml, forbid_dtd=True)
+        except (ElementTree.ParseError, ValueError):
+            raise FetchError("parse_error") from None
+
+    entry = next(
+        (u for u in client.robots.sitemaps if allowed(u) and u.endswith(".xml")), None
+    )
+    if not entry:
+        return []
+    root = read(entry)
+    if root.tag.endswith("sitemapindex"):
+        child = next(
+            (
+                n.text
+                for n in root.findall("./{*}sitemap/{*}loc")
+                if n.text
+                and allowed(n.text)
+                and re.search(r"job[^/]*\.xml$", n.text, re.I)
+            ),
+            None,
+        )
+        if not child:
+            return []
+        root = read(child)
+    return [
+        canonical(n.text)
+        for n in root.findall("./{*}url/{*}loc")
+        if n.text and allowed(n.text) and detail_url("BNP Paribas", n.text)
+    ]

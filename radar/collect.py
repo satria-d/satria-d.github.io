@@ -1,14 +1,22 @@
 """Public-source collectors. Errors are recorded and never treated as job closure."""
 
 import json
-import time
 import re
+import time
 from html import unescape
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 
-from radar.boards import LIMITS, balanced, detail_url, employer_job, priority
+from radar.boards import (
+    LIMITS,
+    balanced,
+    detail_url,
+    employer_job,
+    job_sitemap,
+    priority,
+)
+from radar.cards import cards
 from radar.core import (
     canonical,
     clean,
@@ -47,6 +55,9 @@ BOARDS = {
     "Kalibrr": [
         "https://www.kalibrr.id/job-board/te/data-analyst",
         "https://www.kalibrr.id/c/bfifinance/jobs",
+        "https://www.kalibrr.id/job-board/te/actuarial",
+        "https://www.kalibrr.id/job-board/te/credit-analyst",
+        "https://www.kalibrr.id/job-board/te/officer-development-program",
     ],
     "Dealls": [
         "https://dealls.com/loker/posisi/loker-data-analyst",
@@ -61,9 +72,7 @@ BOARDS = {
     ],
     "Danamon": ["https://careers.danamon.co.id/search/"],
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
-    "BNP Paribas": [
-        "https://apac.bnpparibas/en/work-with-us/apply-now/our-opportunities/"
-    ],
+    "BNP Paribas": ["https://www.bnpparibas.co.id/en/jobs/"],
     "Xendit · Karier": ["https://job-boards.greenhouse.io/xendit"],
 }
 CLOSED = re.compile(
@@ -345,6 +354,7 @@ def collect_source(name, old, offset, limit=None):
     client = Client(min_interval=interval)
     boards = list(BOARDS[name])
     labels = {}
+    summaries = {}
     if name in {"Glints", "Dealls"}:
         client.end = time.monotonic() + 175
     host = origin(boards[0])
@@ -359,6 +369,9 @@ def collect_source(name, old, offset, limit=None):
             if err.code in (404, 410) and not err.wait:
                 problem = err
                 continue
+            if summaries:
+                problem = err
+                break
             raise
         soup = BeautifulSoup(response.text, "html.parser")
         if soup.select_one('iframe[src*="captcha"]') or (
@@ -372,6 +385,8 @@ def collect_source(name, old, offset, limit=None):
                 re.I,
             )
         )
+        if name == "Kalibrr":
+            summaries.update(cards(soup, board))
         recognized = empty
         for a in soup.select("a[href]"):
             try:
@@ -391,9 +406,23 @@ def collect_source(name, old, offset, limit=None):
                     candidates[u] = min(candidates.get(u, 3), rank)
             except (ValueError, FetchError):
                 continue
+        if not recognized and name == "BNP Paribas":
+            for u in job_sitemap(client, board):
+                candidates[u] = priority(u, "")
+                recognized = True
         if not recognized:
             unrecognized.append(board_index)
             problem = problem or FetchError("parse_error")
+    if name == "Kalibrr":
+        if candidates and not summaries:
+            problem = problem or FetchError("parse_error")
+        jobs = [job for job in summaries.values() if job]
+        return jobs, {
+            **health(len(summaries), problem),
+            "discovered": len(candidates),
+            "listingOnly": True,
+            "unrecognized": unrecognized,
+        }
     candidates = (
         balanced(candidates, labels)
         if name in {"Glints", "Dealls"}
@@ -432,7 +461,7 @@ def collect_source(name, old, offset, limit=None):
     for url in urls:
         checked += 1
         try:
-            response = client.get(url)
+            response = client.get(url + "/" if name == "BNP Paribas" else url)
             if response.url and canonical(response.url) != url:
                 raise FetchError("parse_error")
             job = parse_detail(

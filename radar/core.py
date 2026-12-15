@@ -329,6 +329,13 @@ def merge(previous, updates, timestamp):
             continue
         uid = identity(incoming)
         old = by_url.get(uid, {})
+        # A summary cannot re-open a closed job or downgrade a detailed verification.
+        if (
+            old
+            and incoming.get("verification") == "snippet"
+            and (old.get("closed") or old.get("verification") != "snippet")
+        ):
+            continue
         row = {
             **old,
             **{
@@ -373,18 +380,22 @@ def merge(previous, updates, timestamp):
 
 
 def key(job):
-    company = re.sub(
-        r"\b(pt|tbk|persero|ltd|limited)\b", "", job.get("company", "").lower()
-    )
-    title = re.sub(
-        r"\s*\((data analytics|banking operations|management trainee)\)\s*",
-        "",
-        job.get("title", "").lower(),
-    )
-    city = clean(job.get("location")).lower()
-    if "jakarta" in city:
+    """Conservative estimate only. Keep specialties and distinct city combinations."""
+
+    def normalized(field):
+        return clean(
+            re.sub(r"[\W_]+", " ", clean(job.get(field)).lower().replace("&amp;", "&"))
+        )
+
+    company = normalized("company")
+    company = re.sub(r"^pt |(?: (?:persero|tbk|limited|ltd))+$", "", company) or company
+    city = re.sub(r"^kota | indonesia$", "", normalized("location"))
+    if re.fullmatch(
+        r"(?:(?:dki|south|north|central|west|east) )?jakarta(?: (?:pusat|selatan|timur|barat|utara))?(?: dki jakarta| jakarta)?",
+        city,
+    ):
         city = "jakarta"
-    return "|".join(re.sub(r"[^a-z0-9]", "", part) for part in (company, title, city))
+    return "|".join((company, normalized("title"), city))
 
 
 def deduplicate(jobs):

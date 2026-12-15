@@ -378,6 +378,14 @@ function setup() {
   $('last-attempt').textContent =
     'Percobaan terakhir ' + time(snapshot.lastAttempt);
   $('sources').replaceChildren();
+  function breakdown(counts) {
+    return categories
+      .filter(
+        (name) => Number.isSafeInteger(counts?.[name]) && counts[name] > 0,
+      )
+      .map((name) => name + ' ' + counts[name])
+      .join(' · ');
+  }
   const c = snapshot.coverage;
   const panel = $('coverage');
   panel.replaceChildren();
@@ -415,6 +423,10 @@ function setup() {
             c.estimatedUnique +
             ' posisi berbeda berdasarkan perusahaan, jabatan, dan lokasi. Posisi dengan beberapa ID tetap dapat dilihat.',
         ),
+      );
+    if (breakdown(c.categories))
+      panel.append(
+        el('small', 'Estimasi per kategori · ' + breakdown(c.categories)),
       );
     panel.append(
       el(
@@ -502,6 +514,20 @@ function setup() {
           ),
         );
       }
+      if (
+        !s.cooldown &&
+        Number.isSafeInteger(s.estimatedUnique) &&
+        breakdown(s.categories)
+      )
+        info.append(
+          el(
+            'small',
+            'Estimasi ' +
+              s.estimatedUnique +
+              ' posisi · ' +
+              breakdown(s.categories),
+          ),
+        );
       if (!s.cooldown && Number.isSafeInteger(s.exclusive) && s.exclusive > 0)
         info.append(
           el('small', s.exclusive + ' posisi terpantau hanya di sumber ini'),
@@ -513,7 +539,7 @@ function setup() {
             s.discovered +
               ' tautan ditemukan · ' +
               (Number.isSafeInteger(s.checked) ? s.checked : 0) +
-              ' detail diperiksa',
+              (s.listingOnly ? ' kartu terbaca' : ' detail diperiksa'),
           ),
         );
       const scan = s.source === 'Himalayas';
@@ -769,10 +795,24 @@ export function card(j) {
     article.append(
       el(
         'small',
-        'Ringkasan Jooble. Persyaratan lengkap tersedia di sumber.',
+        'Ringkasan ' +
+          j.source +
+          '. Periksa syarat lengkap dan status di sumber.',
         'verification',
       ),
     );
+  if (sourcesOf(j).includes('YubHub')) {
+    const credit = el('small', null, 'verification');
+    credit.append(
+      safeLink('https://yubhub.co/', 'Data by YubHub (https://yubhub.co)'),
+      ' · ',
+      safeLink('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'),
+      ' · Disaring dan dikelompokkan oleh Radar Karier.',
+    );
+    article.append(credit);
+  }
+  if (sourcesOf(j).includes('Jobs Every Hour'))
+    article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
   if (j.experienceEvidence === 'title')
     article.append(
       el(

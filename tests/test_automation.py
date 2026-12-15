@@ -63,6 +63,8 @@ class Boards(unittest.TestCase):
                     name, ld()
                 )
                 page = f'<a href="{path}">Analyst</a><a href="https://other.example{path}">foreign</a>'
+                if name == "Kalibrr":
+                    page = f'<article><h2><a href="{path}">Data Analyst</a></h2><a href="/c/test/jobs">Contoh</a><p>Bandung, Indonesia</p>Open to fresh grads</article>'
                 with patch.object(
                     Client,
                     "get",
@@ -74,7 +76,9 @@ class Boards(unittest.TestCase):
                 self.assertEqual(
                     (len(jobs), status["status"], status["discovered"]), (1, "ok", 1)
                 )
-                self.assertEqual(get.call_count, 2 + len(BOARDS[name]))
+                self.assertEqual(
+                    get.call_count, (1 if name == "Kalibrr" else 2) + len(BOARDS[name])
+                )
                 self.assertEqual(jobs[0]["source"], name)
                 self.assertTrue(valid_job(jobs[0]))
                 self.assertTrue(detail_url(name, jobs[0]["url"]))

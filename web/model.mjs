@@ -1,6 +1,7 @@
 export const categories = [
   'MT / ODP',
   'Aktuaria',
+  'Underwriting',
   'Risk & Kredit',
   'Data & BI',
   'Perbankan',
@@ -8,6 +9,7 @@ export const categories = [
 export const colors = {
   'MT / ODP': 'green',
   Aktuaria: 'purple',
+  Underwriting: 'blue',
   'Risk & Kredit': 'blue',
   'Data & BI': 'sand',
   Perbankan: 'teal',
@@ -125,10 +127,16 @@ export function normalized(jobs, now = new Date()) {
     const company =
       identityPart(j.company)
         .replace(/^pt /, '')
-        .replace(/ (?:tbk|ltd|limited)$/, '') || j.company;
-    const region = identityPart(j.location)
+        .replace(/(?: (?:persero|tbk|ltd|limited))+$/, '') || j.company;
+    let region = identityPart(j.location)
       .replace(/ indonesia$/, '')
       .replace(/^kota /, '');
+    if (
+      /^(?:(?:dki|south|north|central|west|east) )?jakarta(?: (?:pusat|selatan|timur|barat|utara))?(?: dki jakarta| jakarta)?$/.test(
+        region,
+      )
+    )
+      region = 'jakarta';
     const k = JSON.stringify([company, identityPart(j.title), region]);
     // Separate same-employer requisitions can have identical display text.
     // Group cross-posts for display only, retaining every attributed URL.

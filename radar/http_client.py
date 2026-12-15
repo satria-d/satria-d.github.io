@@ -171,7 +171,11 @@ class Client:
             except requests.RequestException:
                 raise FetchError("unavailable") from None
             delay = max(wait, 2**retries + random.uniform(0, 0.5))
-            if retries >= 2 or delay > min(8, self.end - time.monotonic()):
+            if (
+                host == "jobseveryhour.com"
+                or retries >= 2
+                or delay > min(8, self.end - time.monotonic())
+            ):
                 raise FetchError("rate_limited" if code == 429 else failure, code, wait)
             retries += 1
             time.sleep(delay)

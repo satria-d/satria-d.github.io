@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -63,6 +64,8 @@ def collect_one(task, old, offset, prior, at, client=None, jooble_key=None):
                 timespec="seconds"
             ),
         )
+    if name == "Jobs Every Hour" and status == "ok":
+        info["retryAt"] = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     if name == jooble.NAME and status == "ok":
         # Six requests per six-hour window, at most three attempts each.
         info["retryAt"] = (start + timedelta(hours=6)).isoformat()
@@ -78,23 +81,45 @@ def coverage(updates, statuses, old):
     attempted = [s for s in automatic if not s.get("cooldown")]
     known = {url_of(j) for j in old}
     day = today().isoformat()
+    closed = {url_of(j) for j in old if url_of(j) and j.get("closed")}
     active = [
         j
         for j in updates
         if not j.get("closed")
         and not j.get("statusChecked")
+        and not (j.get("verification") == "snippet" and url_of(j) in closed)
         and (not j.get("deadline") or j["deadline"] >= day)
     ]
-    unique = {url_of(j): j for j in active}
+
+    def categories(rows):
+        return dict(Counter(j.get("category") or "Lainnya" for j in rows.values()))
+
+    unique = {}
+    representatives = {}
+    source_groups = {}
+    for j in sorted(
+        active,
+        key=lambda j: (
+            j.get("verification") == "snippet",
+            j.get("experienceEvidence") != "explicit",
+            not j.get("postedAt"),
+        ),
+    ):
+        unique.setdefault(url_of(j), j)
+        representatives.setdefault(key(j), j)
+        source_groups.setdefault(j.get("source"), {}).setdefault(key(j), j)
     groups = {}
-    for job in unique.values():
+    for job in active:
         groups.setdefault(key(job), set()).add(job.get("source"))
     by_source = {}
     for row in active:
         by_source.setdefault(row.get("source"), set()).add(url_of(row))
     for info in attempted:
         urls = by_source.get(info.get("source"), set())
+        local = source_groups.get(info.get("source"), {})
         info.update(
+            estimatedUnique=len(local),
+            categories=categories(local),
             activeUrls=len(urls),
             newUrls=len(urls - known),
             exclusive=sum(owners == {info.get("source")} for owners in groups.values()),
@@ -106,6 +131,8 @@ def coverage(updates, statuses, old):
         "activeUrls": len(unique),
         "newUrls": len(unique.keys() - known),
         "estimatedUnique": len(groups),
+        "categories": categories(representatives),
+        "overlap": len(unique) - len(groups),
         "knownDates": sum(bool(j.get("postedAt")) for j in unique.values()),
         "explicit": sum(
             j.get("experienceEvidence") == "explicit" for j in unique.values()
