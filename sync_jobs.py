@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from radar.collect import BOARDS, FEEDS, MANUAL, collect_feed, collect_source, health
@@ -27,7 +27,7 @@ def collect_one(task, old, offset, prior, at):
             info["status"] = "parse_error"
     except FetchError as err:
         accepted, info = {}, health(0, err)
-    except Exception:
+    except Exception:  # noqa: BLE001 - isolate source failures and suppress sensitive exception text
         # No source-provided exception, response body or URL should reach CI.
         accepted, info = {}, health(0, FetchError("parse_error"))
     status = info["status"]
@@ -45,7 +45,7 @@ def collect_one(task, old, offset, prior, at):
         info.update(
             failures=failures,
             lastSuccess=prior.get("lastSuccess"),
-            retryAt=(datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat(
+            retryAt=(datetime.now(UTC) + timedelta(seconds=delay)).isoformat(
                 timespec="seconds"
             ),
         )
@@ -74,7 +74,7 @@ def run(path, feeds_only=False):
         json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"jobs": []}
     )
     if not isinstance(previous, dict) or not isinstance(previous.get("jobs"), list):
-        raise ValueError("Invalid history")
+        raise TypeError("Invalid history")
     old = previous["jobs"]
     at = now()
     count = previous.get("runCount", 0)
@@ -123,7 +123,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         run(args.path, args.feeds_only)
-    except Exception:
+    except Exception:  # noqa: BLE001 - isolate source failures and suppress sensitive exception text
         raise SystemExit(
             "Sync failed. Check history format and file permissions."
         ) from None

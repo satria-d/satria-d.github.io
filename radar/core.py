@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 WIB = timezone(timedelta(hours=7))
@@ -14,7 +14,7 @@ PROVIDERS = {
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def today():
@@ -74,14 +74,21 @@ def sourced_date(value):
     if not value or not isinstance(value, str):
         return None
     try:
-        return date.fromisoformat(value[:10]).isoformat()
-    except ValueError:
+        if len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+        if len(value) < 16 or value[10] not in ("T", " "):
+            return None
+        moment = datetime.fromisoformat(value)
+        if moment.tzinfo:
+            moment = moment.astimezone(WIB)
+        return moment.date().isoformat()
+    except (ValueError, OverflowError):
         return None
 
 
 def match(title, description, location):
-    title, description, location = map(
-        lambda x: clean(x).lower(), (title, description, location)
+    title, description, location = (
+        clean(x).lower() for x in (title, description, location)
     )
     if re.search(
         r"\b(senior|sr\.?|principal|head|director|vp|chief|manager|supervisor|lead)\b",

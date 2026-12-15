@@ -41,7 +41,7 @@ DETAIL = re.compile(
 )
 CLOSED = re.compile(
     r"no longer accepting applications|tidak lagi menerima lamaran|lowongan ini (?:telah|sudah) ditutup|this job (?:was|is|has been) closed|job (?:has expired|is no longer available)",
-    re.I,
+    re.IGNORECASE,
 )
 
 # Terms prohibit automatic collection without specific permission.
@@ -134,14 +134,12 @@ def parse_detail(url, html, existing=None, *, include_filtered=False):
             )
         )
     ):
-        if existing:
-            return {
-                **existing,
-                "closed": True,
-                "verification": "closed",
-                "evidence": "Penutupan dinyatakan secara eksplisit di halaman detail sumber.",
-            }
-        return None
+        return {
+            **existing,
+            "closed": True,
+            "verification": "closed",
+            "evidence": "Penutupan dinyatakan secara eksplisit di halaman detail sumber.",
+        }
     for tag in soup.find_all("script", type="application/ld+json"):
         try:
             listings = list(nodes(json.loads(tag.string or tag.get_text())))
@@ -208,7 +206,7 @@ def parse_detail(url, html, existing=None, *, include_filtered=False):
             re.search(
                 r"^(apply now|apply|lamar|lamar cepat|quick apply|lamaran cepat)",
                 clean(x.get_text(" ", strip=True)),
-                re.I,
+                re.IGNORECASE,
             )
             for x in main.find_all(["a", "button"])
         )
@@ -228,47 +226,60 @@ def parse_detail(url, html, existing=None, *, include_filtered=False):
 
 def collect_source(name, old, offset, limit=12):
     if name in MANUAL:
-        return [], {"status": "manual", "checked": 0, "manualUrl": BOARDS[name][0]}
+        return [], {"status": "manual", "checked": 0, "manualUrls": BOARDS[name]}
     client = Client()
     boards = BOARDS[name]
     host = origin(boards[0])
     client.check_policy(boards[0])
     candidates = {}
-    empty = False
+    missing_listing = False
     for board in boards:
         soup = BeautifulSoup(client.get(board).text, "html.parser")
-        if soup.select_one(
-            'input[type=password],iframe[src*="captcha"]'
-        ) and not soup.select_one("main"):
+        if soup.select_one('iframe[src*="captcha"]') or (
+            soup.select_one("input[type=password]") and not soup.select_one("main")
+        ):
             raise FetchError("blocked")
-        empty |= bool(
+        empty = bool(
             re.search(
                 r"\b(no jobs found|tidak ada lowongan ditemukan)\b",
                 soup.get_text(" ", strip=True),
-                re.I,
+                re.IGNORECASE,
             )
         )
+        recognized = empty
         for a in soup.find_all("a", href=True):
             try:
                 u = canonical(urljoin(board, a["href"]))
                 if origin(u) == host and DETAIL.search(u):
+                    recognized = True
                     candidates[u] = None
             except (ValueError, FetchError):
                 continue
-    lookup = {
-        url_of(j): j
-        for j in old
-        if url_of(j)
-        and urlsplit(url_of(j)).hostname == host
-        and DETAIL.search(url_of(j))
-        and valid_job(j)
-    }
+        missing_listing |= not recognized
+    lookup = {}
+    for row in old:
+        url = url_of(row)
+        if (
+            url
+            and urlsplit(url).hostname == host
+            and DETAIL.search(url)
+            and valid_job(row)
+        ):
+            lookup[url] = row
     active = [u for u, j in lookup.items() if not j.get("closed")]
     if active:
         pos = offset % len(active)
         active = active[pos:] + active[:pos]
-    urls = list(dict.fromkeys(list(candidates)[: limit // 2] + active))[:limit]
-    problem = None if candidates or empty else FetchError("parse_error")
+    # Newly discovered URLs do not compete with the same top search results every run.
+    new = [url for url in candidates if url not in lookup]
+    if new:
+        pos = offset % len(new)
+        new = new[pos:] + new[:pos]
+    reserved = limit // 2 if active else limit
+    urls = list(
+        dict.fromkeys(new[:reserved] + active + new[reserved:] + list(candidates))
+    )[:limit]
+    problem = FetchError("parse_error") if missing_listing else None
     found = []
     checked = 0
     for url in urls:

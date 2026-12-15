@@ -144,3 +144,4 @@ footer { margin-top:22px; border-top:1px solid var(--line); color:var(--muted); 
   .source-row { grid-template-columns:30px minmax(0,1fr); gap:6px 10px; }
   .source-row .source-good,.source-row .source-error { grid-column:2; justify-self:start; }
 }
+.manual-links { flex-wrap:wrap; gap:0 12px; }

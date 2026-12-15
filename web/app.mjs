@@ -217,7 +217,10 @@ async function fetchSnapshot(password) {
   } finally {
     clearTimeout(timeout);
   }
-  if (snapshot && encrypted === bytes) return null;
+  if (snapshot && encrypted === bytes) {
+    if (request === controller) etag = validator;
+    return null;
+  }
   const data = await open(JSON.parse(bytes), password);
   if (!Array.isArray(data?.jobs)) throw Error('schema');
   data.sources = Array.isArray(data.sources)
@@ -274,6 +277,7 @@ function summary() {
   const automatic = snapshot.sources.filter((s) => s.status !== 'manual');
   const failed = automatic.filter((s) => s.status !== 'ok').length;
   const stale =
+    typeof snapshot.lastSync !== 'string' ||
     !Number.isFinite(Date.parse(snapshot.lastSync)) ||
     Date.now() - Date.parse(snapshot.lastSync) > 86400000;
   $('sync-dot').classList.toggle('online', !stale && !failed);
@@ -347,7 +351,6 @@ function setup() {
     ['due', stats.deadline],
   ])
     $(k).textContent = v;
-  $('sync-dot').classList.toggle('online', !!snapshot.lastSync);
   $('updated').textContent = snapshot.lastSync
     ? 'Sinkron ' + time(snapshot.lastSync)
     : 'Belum tersinkron';
@@ -375,11 +378,19 @@ function setup() {
     logo.append(icon('globe', 18));
     info.append(el('strong', s.source));
     if (s.status === 'manual') {
+      status.classList.add('manual-links');
       info.append(el('small', 'Pembaruan otomatis memerlukan izin sumber.'));
-      status.append(
-        safeLink(s.manualUrl, 'Cek manual', 'manual-link') ||
-          el('span', 'Cek manual'),
-      );
+      const links = Array.isArray(s.manualUrls) ? s.manualUrls : [s.manualUrl];
+      for (const [index, url] of links.entries()) {
+        if (typeof url !== 'string') continue;
+        const link = safeLink(
+          url,
+          links.length > 1 ? 'Pencarian ' + (index + 1) : 'Cek manual',
+          'manual-link',
+        );
+        if (link) status.append(link);
+      }
+      if (!status.childElementCount) status.append(el('span', 'Cek manual'));
     } else {
       info.append(el('small', 'Diperiksa ' + time(s.at)));
       if (s.status === 'ok') {
@@ -393,21 +404,23 @@ function setup() {
           ),
         );
       } else {
-        const reason = Object.hasOwn(labels, s.status)
-          ? labels[s.status]
-          : 'Belum berhasil';
+        const reason =
+          typeof s.status === 'string' && Object.hasOwn(labels, s.status)
+            ? labels[s.status]
+            : 'Belum berhasil';
         status.append(
           el(
             'span',
             reason + (Number.isInteger(s.http) ? ' · HTTP ' + s.http : ''),
           ),
         );
-        if (s.found > 0) info.append(el('small', s.found + ' hasil parsial'));
+        if (Number.isInteger(s.found) && s.found > 0)
+          info.append(el('small', s.found + ' hasil parsial'));
         if (s.lastSuccess)
           info.append(el('small', 'Berhasil terakhir ' + time(s.lastSuccess)));
         if (s.retryAt)
           info.append(el('small', 'Coba lagi paling cepat ' + time(s.retryAt)));
-        if (s.failures > 1)
+        if (Number.isInteger(s.failures) && s.failures > 1)
           info.append(
             el('small', s.failures + ' kali terganggu berturut-turut'),
           );

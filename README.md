@@ -1,6 +1,6 @@
 # Radar Karier · GitHub Pages
 
-Public web shell, encrypted career data. Python public-source collectors run every six hours on GitHub Actions. No GPT, OpenAI service, or AI API is used.
+Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [audit, measurements and rollback](docs/stability.md). No GPT, OpenAI service, or AI API is used.
 
 ## First setup
 
@@ -16,8 +16,22 @@ Old private project `satria-d/radar-karier` remains private and retains its exis
 
 ## Source integrity
 
-Uses public LinkedIn, JobStreet, Glints, Kalibrr, Dealls and company career pages plus GoTo and Amar Bank Lever feeds. Access failures are recorded and do not close jobs. Posting dates only come from source dates; unknown dates stay empty. Existing data survives source outages. The filter is a career heuristic, not a guarantee of suitability. Source blocks and changing markup can reduce coverage.
+Automated sources include two Lever feeds, Xendit via the Greenhouse Job Board API, and eligible public pages for Kalibrr, Dealls, Danamon, BCA and BNP Paribas. JobStreet, LinkedIn and Glints are manual links only. Their retained vacancies can become stale. Check the original vacancy before applying. A failed request or missing search result never constitutes proof of closure.
+
+Health information and retry windows stay inside the encrypted snapshot. On a total outage only metadata changes. If every source is on cooldown the encrypted file stays unchanged. Code pushes reuse the committed snapshot. Scheduled and manual main runs can refresh it. Pull requests run checks only.
 
 ## Checks
 
-`node --test tests/*.test.mjs` verifies correct password, incorrect password, authenticated tamper detection and randomized encryption. `node --check web/app.mjs` validates JavaScript syntax.
+Use Python 3.12 and Node 24 in a clean checkout with the existing encrypted bundle. No production password is needed.
+
+```sh
+python -m pip install -r requirements.txt playwright==1.62.0
+python -m playwright install --with-deps chromium --only-shell
+npm ci --ignore-scripts
+npm test
+python -m unittest discover -s tests
+python tests/browser.py
+node scripts/check-pages.mjs
+```
+
+Browser tests use synthetic encrypted fixtures on loopback. Set CHROMIUM_PATH to use an existing Chromium executable. To benchmark an older checkout, point RADAR_WEB at its web folder and set RADAR_BASELINE=1 for that run only. The baseline mode measures refresh without asserting the new behavior.

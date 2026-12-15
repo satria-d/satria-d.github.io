@@ -221,8 +221,82 @@ class History(unittest.TestCase):
 
     @patch("sync_jobs.collect_feed", return_value=([], {"status": "ok"}))
     def test_interrupted_write(self, feed):
-        with patch("sync_jobs.os.replace", side_effect=OSError()):
-            with self.assertRaises(OSError):
-                run(self.path, True)
+        with (
+            patch("sync_jobs.os.replace", side_effect=OSError()),
+            self.assertRaises(OSError),
+        ):
+            run(self.path, True)
         self.assertEqual(json.loads(self.path.read_text()), self.history)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+
+class SourceRegression(unittest.TestCase):
+    def test_valid_dates_in_wib(self):
+        from radar.core import sourced_date
+
+        self.assertEqual(sourced_date("2026-11-30T22:00:00Z"), "2026-12-01")
+        self.assertIsNone(sourced_date("2020-01-01invalid"))
+        self.assertIsNone(sourced_date("2026-02-29"))
+
+    def test_verified_detail_and_blocked_next(self):
+        board = '<main><a href="/candidate/id/career/1">1</a><a href="/candidate/id/career/2">2</a><a href="/candidate/id/career/3">3</a></main>'
+        detail = (
+            '<script type="application/ld+json">'
+            + json.dumps(
+                {
+                    "@type": "JobPosting",
+                    "title": "Data analyst",
+                    "hiringOrganization": {"name": "Example"},
+                    "description": "Fresh graduate",
+                    "jobLocation": "Bandung",
+                }
+            )
+            + "</script>"
+        )
+        with patch.object(
+            Client,
+            "get",
+            side_effect=[
+                reply(),
+                reply(200, board),
+                reply(200, detail),
+                FetchError("blocked", 403),
+            ],
+        ) as get:
+            jobs, status = collect_one(("BCA", None), [], 0, {}, now())
+            self.assertEqual(
+                (len(jobs), status["found"], status["status"]), (1, 1, "blocked")
+            )
+            self.assertEqual(get.call_count, 4)
+            self.assertTrue(
+                collect_one(("BCA", None), [], 0, status, now())[1]["cooldown"]
+            )
+            self.assertEqual(get.call_count, 4)
+
+    def test_single_failed_source_with_healthy_feed(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "jobs.json"
+            path.write_text(json.dumps({"jobs": [JOB]}))
+
+            def collect(name, *args):
+                if name == "JobStreet":
+                    raise FetchError("blocked", 403)
+                return [], {"status": "ok"}
+
+            with (
+                patch("sync_jobs.collect_source", side_effect=collect),
+                patch(
+                    "sync_jobs.collect_feed",
+                    return_value=(
+                        [{**JOB, "url": "https://example.org/2"}],
+                        {"status": "ok"},
+                    ),
+                ),
+            ):
+                snapshot = run(path)
+            self.assertEqual(
+                [r["source"] for r in snapshot["sources"] if r["status"] != "ok"],
+                ["JobStreet"],
+            )
+            self.assertEqual(len(snapshot["jobs"]), 2)
+            self.assertEqual(snapshot["jobs"][0], JOB)

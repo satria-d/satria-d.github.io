@@ -63,7 +63,7 @@ def check(page, server):
           if(mode==='empty')jobs.length=0;
           return JSON.stringify(await seal({jobs,lastSync:'2026-01-01',lastAttempt:'2026-01-01',
             sources:[{source:'JobStreet',status:'blocked',http:403,at:'2026-01-01'},
-             {source:'Example',status:'ok',found:1},{source:'Glints',status:'manual',manualUrl:'https://glints.com/'}]},key));
+             {source:'Example',status:'ok',found:1},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
         }""",
             [password, mode],
         ).encode()
@@ -97,7 +97,29 @@ def check(page, server):
     before = page.evaluate("kdfs")
     requests = server.requests
     validations = server.validations
+    # Compare aggregate main-thread work and retained JavaScript heap, not just wall time.
+    session = page.context.new_cdp_session(page)
+    session.send("Performance.enable")
+
+    def metrics():
+        session.send("HeapProfiler.collectGarbage")
+        return {
+            m["name"]: m["value"]
+            for m in session.send("Performance.getMetrics")["metrics"]
+        }
+
+    start = metrics()
     samples = [refresh() for _ in range(7)]
+    end = metrics()
+    print(
+        "task_ms",
+        round(1000 * (end["TaskDuration"] - start["TaskDuration"]), 1),
+        "heap_before_kib",
+        round(start["JSHeapUsedSize"] / 1024),
+        "heap_after_kib",
+        round(end["JSHeapUsedSize"] / 1024),
+    )
+    session.detach()
     diff = page.evaluate("kdfs") - before
     hits = server.validations - validations
     print(
@@ -116,6 +138,13 @@ def check(page, server):
     if os.getenv("RADAR_BASELINE"):
         return
     assert diff == 0 and hits == 7
+    # A new validator with identical bytes must still skip PBKDF2.
+    server.etag = '"same-body"'
+    refresh()
+    assert page.evaluate("kdfs") == before
+    validated = server.validations
+    refresh()
+    assert server.validations == validated + 1
     fits()
     page.locator("#more").click()
     assert page.locator(".job-card").count() == 48
@@ -128,7 +157,7 @@ def check(page, server):
     page.locator("#nav-sources").click()
     fits()
     assert "403" in page.locator("#sources").inner_text()
-    assert page.locator(".manual-link").count() == 1
+    assert page.locator(".manual-link").count() == 2
     page.locator("#nav-feed").click()
     server.offline = True
     refresh()
