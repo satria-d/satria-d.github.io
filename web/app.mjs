@@ -424,6 +424,8 @@ function setup() {
             ' posisi berbeda berdasarkan perusahaan, jabatan, dan lokasi. Posisi dengan beberapa ID tetap dapat dilihat.',
         ),
       );
+    if (Number.isSafeInteger(c.graduateSignals) && c.graduateSignals >= 0 && c.graduateSignals <= c.activeUrls)
+      panel.append(el('small', c.graduateSignals + ' tautan detail menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
     if (breakdown(c.categories))
       panel.append(
         el('small', 'Estimasi per kategori · ' + breakdown(c.categories)),
@@ -835,6 +837,14 @@ export function card(j) {
         'verification',
       ),
     );
+  const experienceMessage = new Map([
+    ['graduate', 'Iklan menyebut menerima fresh graduate atau tanpa pengalaman. Cek syarat lainnya.'],
+    ['one_year', 'Iklan menyebut pengalaman 1 tahun. Periksa apakah wajib atau diutamakan.'],
+    ['two_years', 'Iklan menyebut pengalaman 2 tahun. Periksa apakah wajib atau diutamakan.'],
+    ['early_career', 'Indikasi awal karier; penerimaan fresh graduate belum terkonfirmasi.'],
+  ]).get(j.experienceSignal);
+  if (experienceMessage && !(j.experienceSignal === 'graduate' && j.actuarialCredential === true))
+    article.append(el('small', experienceMessage, 'verification'));
   if (j.experienceEvidence === 'title')
     article.append(
       el(

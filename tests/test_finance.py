@@ -295,6 +295,26 @@ class Alternatives(unittest.TestCase):
 
 
 class Safety(unittest.TestCase):
+    def test_graduate_acceptance_signal(self):
+        cases = [
+            ("Fresh graduates are welcome to apply.", "graduate"),
+            ("Terbuka bagi fresh graduate maupun kandidat dengan pengalaman kerja maksimal 2 tahun.", "graduate"),
+            ("Fresh graduate.", "early_career"),
+            ("Fresh graduates are welcome; 2 years of experience.", "two_years"),
+            ("Fresh graduates are welcome; 1 year of work experience.", "one_year"),
+            ("Not open to fresh graduates.", "early_career"),
+            ("Fresh graduates are welcome; Fellowship of an actuarial body.", "early_career"),
+        ]
+        for desc, expected in cases:
+            with self.subTest(desc=desc):
+                self.assertEqual(match("Actuarial Analyst", desc, "Jakarta")["experienceSignal"], expected)
+        base = parse_detail("https://example.org/job", ld())
+        urls = [
+            {**base, "experienceSignal": signal, "url": base["url"] + str(i), "actuarialCredential": credential}
+            for i, (signal, credential) in enumerate([("graduate", False), ("two_years", False), ("graduate", True)])
+        ]
+        self.assertEqual(coverage(urls, [], [])["graduateSignals"], 1)
+
     def test_professional_qualification(self):
         base = "At least two years of relevant experience in actuarial pricing."
         fit = match("Pricing Strategy Specialist", base, "Jakarta")

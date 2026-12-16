@@ -60,9 +60,10 @@ def check(page, server):
             location:'Bandung',match:85,source:'Example',category:'Data & BI',url:'https://example.org/'+i,
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
           jobs[0].actuarialCredential=true;
+          jobs[1].experienceSignal='graduate';
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
           if(mode==='empty')jobs.length=0;
-          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,estimatedUnique:232,categories:{Aktuaria:3,Perbankan:4},newUrls:2,knownDates:238,explicit:210},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
+          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,estimatedUnique:232,categories:{Aktuaria:3,Perbankan:4},newUrls:2,knownDates:238,explicit:210,graduateSignals:12},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
             sources:[{source:'JobStreet',status:'blocked',stage:'robots',reason:'redirect_host',http:403,at:'2026-01-01'},
              {source:'Himalayas',status:'ok',signals:{'Data & BI':2}},{source:'Example',status:'ok',found:1,exclusive:3,estimatedUnique:5,categories:{Underwriting:2},discovered:42,checked:12},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
         }""",
@@ -148,6 +149,7 @@ def check(page, server):
     assert server.validations == validated + 1
     fits()
     assert "tingkat Fellow" in page.locator("#feed-page").inner_text()
+    assert "menerima fresh graduate" in page.locator("#feed-page").inner_text()
     page.locator("#more").click()
     assert page.locator(".job-card").count() == 48
     page.locator("summary").first.click()
@@ -164,6 +166,7 @@ def check(page, server):
     assert "Aktuaria 3" in page.locator("#coverage").inner_text()
     assert "Underwriting 2" in page.locator("#sources").inner_text()
     assert "232 posisi" in page.locator("#coverage").inner_text()
+    assert "12 tautan detail menyebut menerima fresh graduate" in page.locator("#coverage").inner_text()
     assert "3 posisi terpantau" in page.locator("#sources").inner_text()
     assert "12 detail" in page.locator("#sources").inner_text()
     assert not page.locator("#dashboard").get_attribute("aria-busy")

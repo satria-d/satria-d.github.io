@@ -37,3 +37,11 @@ node scripts/check-pages.mjs
 ```
 
 Browser tests use synthetic encrypted fixtures on loopback. Set CHROMIUM_PATH to use an existing Chromium executable. To benchmark an older checkout, point RADAR_WEB at its web folder and set RADAR_BASELINE=1 for that run only. The baseline mode measures refresh without asserting the new behavior.
+
+### Read-only coverage diagnostic
+
+The optional public diagnostic measures source-level success, relevant links, estimated unique positions and detail links with explicit graduate/no-experience signals. It uses empty history, no optional credentials, no production password, and emits aggregate counts only. It does not establish coverage parity with blocked portals. Keep denied sources on their retry windows (the example matches the last comparable sample).
+
+```sh
+python scripts/measure-coverage.py --skip LinkedIn --skip JobStreet --skip Kalibrr --skip 'BNP Paribas' --skip YubHub
+```

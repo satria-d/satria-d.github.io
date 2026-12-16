@@ -164,6 +164,10 @@ export function normalized(jobs, now = new Date()) {
       continue;
     }
     if (j.actuarialCredential === true) old.actuarialCredential = true;
+    // On cross-posts, do not hide stricter experience indications.
+    const experienceRank = ['title_only', 'early_career', 'graduate', 'one_year', 'two_years'];
+    if (experienceRank.indexOf(j.experienceSignal) > experienceRank.indexOf(old.experienceSignal))
+      old.experienceSignal = j.experienceSignal;
     old.sources = [...new Set([...sourcesOf(old), ...sourcesOf(j)])].map(
       (name) => ({ name }),
     );

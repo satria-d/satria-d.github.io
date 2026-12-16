@@ -277,13 +277,42 @@ def match(title, description, location):
             r"\b(?:fellowship|fellow of|fsai|fsa|fia|fellow aktuaris)\b", description
         )
     )
+    # Explicit acceptance is narrower than the broad early-career matcher.
+    # Positive years or professional qualifications override ambiguous graduate hints.
+    graduate = bool(
+        re.search(
+            r"\b(?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru) "
+            r"(?:(?:are|is) )?(?:welcome|encouraged to apply|can apply|may apply|eligible to apply|dapat melamar|dipersilakan|diperbolehkan)\b"
+            r"|\b(?:open to|terbuka (?:untuk|bagi)|menerima) (?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru)\b"
+            r"|\b(?:no (?:prior |previous |professional )?experience (?:is )?(?:required|necessary)|tanpa pengalaman kerja)\b",
+            description,
+        )
+    ) and not re.search(
+        r"\b(?:not open to|not accepting|tidak menerima|tidak terbuka (?:untuk|bagi)) "
+        r"(?:fresh[ -]*grad\w*|recent graduates?|new graduates?|lulusan baru)\b",
+        description,
+    )
+    years = max(map(int, exp), default=0)
+    signal = (
+        "two_years" if years >= 2 else
+        "one_year" if years == 1 else
+        "graduate" if graduate and not specialist else
+        "early_career" if entry or exp else
+        "title_only"
+    )
+    eligibility = {
+        "graduate": "Iklan menyatakan menerima lulusan baru atau tanpa pengalaman. Cek syarat lainnya pada sumber.",
+        "one_year": "Iklan menyebut pengalaman 1 tahun. Periksa apakah wajib atau diutamakan.",
+        "two_years": "Iklan menyebut pengalaman 2 tahun. Periksa apakah wajib atau diutamakan.",
+        "early_career": "Indikasi awal karier; penerimaan lulusan baru belum terkonfirmasi.",
+        "title_only": "Kandidat berdasarkan judul. Periksa syarat program dan pengalaman pada sumber.",
+    }[signal]
     return {
         "actuarialCredential": specialist,
         "category": category,
         "match": score - (15 if specialist else 0),
-        "eligibility": "Cek syarat program dan pengalaman pada sumber."
-        if not entry and not exp
-        else "Indikasi fresh graduate atau pengalaman awal. Cek syarat lengkap pada sumber.",
+        "eligibility": eligibility,
+        "experienceSignal": signal,
         "experienceEvidence": "explicit" if entry or exp else "title",
     }
 

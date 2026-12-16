@@ -139,6 +139,12 @@ def coverage(updates, statuses, old):
         "categories": categories(representatives),
         "overlap": len(unique) - len(groups),
         "knownDates": sum(bool(j.get("postedAt")) for j in unique.values()),
+        "graduateSignals": sum(
+            j.get("experienceSignal") == "graduate"
+            and not j.get("actuarialCredential")
+            and j.get("verification") != "snippet"
+            for j in unique.values()
+        ),
         "explicit": sum(
             j.get("experienceEvidence") == "explicit" for j in unique.values()
         ),
