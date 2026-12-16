@@ -40,8 +40,8 @@ Browser tests use synthetic encrypted fixtures on loopback. Set CHROMIUM_PATH to
 
 ### Read-only coverage diagnostic
 
-The optional public diagnostic measures source-level success, relevant links, estimated unique positions and detail links with explicit graduate/no-experience signals. It uses empty history, no optional credentials, no production password, and emits aggregate counts only. It does not establish coverage parity with blocked portals. Keep denied sources on their retry windows (the example matches the last comparable sample).
+The optional public diagnostic measures source-level success, relevant links, estimated unique positions and detail links with explicit graduate/no-experience signals. It uses empty history, no optional credentials, no production password, and emits aggregate counts only. It does not establish coverage parity with blocked portals. The default excludes the five paused sources in the last comparable sample. Use `--include-paused NAME` only after authorization and the source's retry window have been confirmed. The separate GitHub Actions workflow is manual only; normal PR verification remains offline.
 
 ```sh
-python scripts/measure-coverage.py --skip LinkedIn --skip JobStreet --skip Kalibrr --skip 'BNP Paribas' --skip YubHub
+python scripts/measure-coverage.py
 ```

@@ -4,6 +4,14 @@
 
 **Rekomendasi untuk pemilik.** Tinjau di branch pengembangan dan tahan rilis. Estimasi hasil unik meningkat 50% antara dua sampel. Satu posisi terkait aktuaria perlu verifikasi kualifikasi profesional. Empat jalur langsung yang bermasalah belum terbukti pulih. Belum ada bukti cakupan alternatif menyamai portal yang dibatasi.
 
+## Uji ulang 16 Desember 2026, 14.21 WIB
+
+[Diagnostic publik](https://github.com/satria-d/satria-d.github.io/actions/runs/49742549113) selesai sukses: 16 dari 16 konektor detail yang dicoba, 50 tautan, 49 estimasi posisi berbeda (sebelumnya 48), 40 tautan bertanggal, 45 dengan indikasi pengalaman, dan 3 tautan detail dengan sinyal eksplisit menerima lulusan baru/tanpa pengalaman. Sinyal terakhir tidak membuktikan kelayakan seluruh persyaratan. Kategori: Aktuaria 1, Perbankan 9, Risk & Kredit 11, MT / ODP 10, Data & BI 18, Underwriting 0. Sama seperti sampel kemarin, empat portal bermasalah dan YubHub dikecualikan. Tidak ada riwayat produksi, kredensial tambahan, atau unggahan data mentah. Tidak ada klaim pemulihan portal maupun tambahan terhadap arsip pengguna.
+
+[CI pengembangan](https://github.com/satria-d/satria-d.github.io/actions/runs/49742549025) lulus 72 tes Python, 23 tes Node, dan Chromium pada 1366/390/320 px. Median refresh fixture 1,3/1,4/1,3 ms, tujuh respons 304 per ukuran, nol derivasi kunci ulang. Tidak ada deployment. Snapshot terenkripsi di cabang pengembangan telah diselaraskan dengan main terbaru (komit data `8b5ab1e`), tanpa dekripsi. Diagnostic berikutnya manual saja dan secara default melewati lima sumber yang ditahan; cek izin dan jendela retry sebelum memasukkan kembali sumber.
+
+Status produksi: delapan run terjadwal terakhir sebelum pengujian ini sukses; jarak antarrun 16,27–23,63 jam, median 18,35 jam. Run terakhir mulai 15 Desember, 21.11 WIB, dan berhasil memublikasikan snapshot. Target enam jam belum terpenuhi.
+
 ## Bukti pengumpulan publik
 
 | Revisi dan waktu | URL | Grup unik perkiraan | Keterangan |

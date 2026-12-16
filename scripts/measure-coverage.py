@@ -10,20 +10,25 @@ from radar.collect import BOARDS
 from radar.feeds import REMOTE
 from sync_jobs import coverage, gather
 
+PAUSED = frozenset({"LinkedIn", "JobStreet", "Kalibrr", "BNP Paribas", "YubHub"})
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip", action="append", default=[], choices=sorted(set(BOARDS) | set(REMOTE)))
+    parser.add_argument("--include-paused", action="append", default=[], choices=sorted(PAUSED),
+                        help="Only after confirming authorization and the retry window has elapsed.")
     args = parser.parse_args()
-    # A diagnostic cannot override denied-source cooldowns. Keep blocked hosts
-    # excluded from this sample; production retains its own retry policy.
+    # The sample has no production history. Default to the known paused sources,
+    # and require an explicit opt-in before attempting a previously paused host.
+    skipped = (PAUSED - set(args.include_paused)) | set(args.skip)
     prior = {
         name: {
             "source": name,
             "status": "policy",
             "retryAt": "2099-01-01T00:00:00+00:00",
         }
-        for name in args.skip
+        for name in skipped
     }
     results = gather([], 0, prior, False)
     rows = [row for jobs, _ in results for row in jobs]
