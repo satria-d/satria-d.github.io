@@ -1,157 +1,584 @@
 """Public-source collectors. Errors are recorded and never treated as job closure."""
+
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
+import time
+from html import unescape
 from urllib.parse import urljoin, urlsplit
+
 from bs4 import BeautifulSoup
-import requests
-from radar.core import canonical, clean, source, sourced_date, match
+
+from radar.boards import (
+    LIMITS,
+    balanced,
+    detail_url,
+    employer_job,
+    job_sitemap,
+    priority,
+)
+from radar.cards import cards
+from radar.core import (
+    canonical,
+    clean,
+    match,
+    source,
+    sourced_date,
+    today,
+    url_of,
+    valid_job,
+)
+from radar.http_client import Client, FetchError, origin
 
 BOARDS = {
- 'LinkedIn':['https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=data%20analyst%20fresh%20graduate&location=Indonesia&f_E=1%2C2&start=0','https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=graduate%20banking&location=Indonesia&f_E=1%2C2&start=0'],
- 'JobStreet':['https://id.jobstreet.com/data-analyst-fresh-graduate-jobs/in-Jakarta','https://id.jobstreet.com/data-analyst-jobs/in-Bandung-West-Java'],
- 'Glints':['https://glints.com/id/explore/data-analyst/in-bandung','https://glints.com/id/explore/data-analyst-fresh-graduate/in-jakarta'],
- 'Kalibrr':['https://www.kalibrr.id/job-board/te/data-analyst','https://www.kalibrr.id/c/bfifinance/jobs'],
- 'Dealls':['https://dealls.com/loker/posisi/loker-data-analyst','https://dealls.com/loker/posisi/loker-business-analyst'],
- 'Karier perusahaan':['https://careers.danamon.co.id/search/','https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate','https://group.bnpparibas/en/careers/all-job-offers/indonesia'],
+    "LinkedIn": [
+        "https://www.linkedin.com/jobs/search/?keywords=data%20analyst%20fresh%20graduate&location=Indonesia&f_E=1%2C2&start=0",
+        "https://www.linkedin.com/jobs/search/?keywords=actuarial&location=Indonesia&f_E=1%2C2&start=0",
+        "https://www.linkedin.com/jobs/search/?keywords=graduate%20banking&location=Indonesia&f_E=1%2C2&start=0",
+    ],
+    "JobStreet": [
+        "https://id.jobstreet.com/data-analyst-fresh-graduate-jobs/in-Jakarta",
+        "https://id.jobstreet.com/data-analyst-jobs/in-Bandung-West-Java",
+        "https://id.jobstreet.com/aktuaria-jobs/in-Jakarta",
+        "https://id.jobstreet.com/actuarial-jobs/in-Indonesia",
+    ],
+    "Glints": [
+        "https://glints.com/id/explore/data-analyst/in-bandung",
+        "https://glints.com/id/explore/data-analyst-fresh-graduate/in-jakarta",
+        "https://glints.com/id/find-jobs/loker-management-trainee-program",
+        "https://glints.com/id/explore/aktuaria",
+        "https://glints.com/id/site/explore/aktuaria-asuransi/in-dki-jakarta",
+        "https://glints.com/id/find-jobs/loker-actuary",
+        "https://glints.com/id/site/explore/underwriting/in-dki-jakarta",
+        "https://glints.com/id/explore/actuarial-analyst/in-dki-jakarta",
+        "https://glints.com/id/find-jobs/loker-teller-bank-bandung",
+        "https://glints.com/id/site/explore/underwriting/full-time",
+        "https://glints.com/id/job-category/finance/insurance",
+        "https://glints.com/id/explore/credit-analyst/full-time",
+        "https://glints.com/id/explore/treasury-operation-bank/in-dki-jakarta",
+        "https://glints.com/id/explore/treasury-operations/in-dki-jakarta",
+    ],
+    "Kalibrr": [
+        "https://www.kalibrr.id/job-board/te/data-analyst",
+        "https://www.kalibrr.id/c/bfifinance/jobs",
+        "https://www.kalibrr.id/job-board/te/actuarial",
+        "https://www.kalibrr.id/job-board/te/credit-analyst",
+        "https://www.kalibrr.id/job-board/te/officer-development-program",
+    ],
+    "Dealls": [
+        "https://dealls.com/loker/posisi/loker-data-analyst",
+        "https://dealls.com/loker/posisi/loker-business-analyst",
+        "https://dealls.com/loker/lokasi/loker-bandung",
+        "https://dealls.com/loker/industri/loker-bank",
+        "https://dealls.com/loker/posisi/loker-bank",
+        "https://dealls.com/loker/industri/loker-asuransi",
+        "https://dealls.com/karir/ifg-life",
+        "https://dealls.com/karir/bni-life-insurance",
+        "https://dealls.com/karir/allianz-life-indonesia",
+    ],
+    "Danamon": ["https://careers.danamon.co.id/search/"],
+    "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
+    "BNP Paribas": ["https://www.bnpparibas.co.id/en/jobs/"],
+    "Xendit · Karier": ["https://job-boards.greenhouse.io/xendit"],
 }
-FEEDS=[('GoToGroup','GoTo Group'),('amarbank','Amar Bank')]
-DETAIL=re.compile(r'/jobs/view/|/job/\d+|/opportunities/(?:jobs|s)/|/jobs/\d+/|/loker/[^/?]+~|/careers/job-offer/|/candidate/id/career/[^/?]+|careers\.danamon\.co\.id/job/')
-CLOSED=re.compile(r'no longer accepting applications|tidak lagi menerima lamaran|lowongan ini (?:telah|sudah) ditutup|this job (?:was|is|has been) closed|job (?:has expired|is no longer available)',re.I)
+CLOSED = re.compile(
+    r"no longer accepting applications|tidak lagi menerima lamaran|lowongan ini (?:telah|sudah) ditutup|this job (?:was|is|has been) closed|job (?:has expired|is no longer available)",
+    re.IGNORECASE,
+)
 
-class FetchError(Exception): pass
+# Any board outside the project owner's public-listing scope stays inactive.
+MANUAL = frozenset(BOARDS.keys() - LIMITS.keys())
 
-def get(url):
-    if not url.startswith('https://'): raise FetchError('HTTPS required')
-    r=requests.get(url,timeout=(6,16),headers={'User-Agent':'RadarKarier/1.0 (personal career tracker; public pages only)','Accept':'application/json,text/html'},allow_redirects=False)
-    if 300<=r.status_code<400:
-        dest=urljoin(url,r.headers.get('Location',''))
-        if urlsplit(dest).hostname!=urlsplit(url).hostname: raise FetchError('Cross-origin redirect skipped')
-        r=requests.get(dest,timeout=(6,16),headers={'User-Agent':'RadarKarier/1.0'},allow_redirects=False)
-    if r.status_code!=200: raise FetchError('HTTP '+str(r.status_code))
-    if len(r.content)>6_000_000: raise FetchError('Response too large')
-    return r
 
 def nodes(value):
-    if isinstance(value,list):
-        for v in value: yield from nodes(v)
-    elif isinstance(value,dict):
-        if value.get('@type')=='JobPosting' or 'JobPosting' in (value.get('@type') or []): yield value
-        if '@graph' in value: yield from nodes(value['@graph'])
+    if isinstance(value, list):
+        for v in value:
+            yield from nodes(v)
+    elif isinstance(value, dict):
+        kind = value.get("@type")
+        if kind == "JobPosting" or (isinstance(kind, list) and "JobPosting" in kind):
+            yield value
+        if "@graph" in value:
+            yield from nodes(value["@graph"])
+
 
 def location_text(obj):
-    if isinstance(obj,list): return ' / '.join(filter(None,(location_text(x) for x in obj)))
-    if isinstance(obj,str): return obj
-    if not isinstance(obj,dict): return ''
-    a=obj.get('address',obj)
-    if isinstance(a,str): return a
-    country=a.get('addressCountry','')
-    if isinstance(country,dict): country=country.get('name','')
-    return ', '.join(clean(x) for x in [a.get('addressLocality'),a.get('addressRegion'),country] if x)
+    if isinstance(obj, list):
+        return " / ".join(filter(None, (location_text(x) for x in obj)))
+    if isinstance(obj, str):
+        return obj
+    if not isinstance(obj, dict):
+        return ""
+    a = obj.get("address", obj)
+    if isinstance(a, str):
+        return a
+    if not isinstance(a, dict):
+        return ""
+    country = a.get("addressCountry", "")
+    if isinstance(country, dict):
+        country = country.get("name", "")
+    return ", ".join(
+        clean(x)
+        for x in [a.get("addressLocality"), a.get("addressRegion"), country]
+        if x
+    )
+
 
 def salary_text(obj):
-    if isinstance(obj,str): return obj
-    if not isinstance(obj,dict): return None
-    v=obj.get('value',{})
-    if not isinstance(v,dict): return clean(str(obj.get('currency',''))+' '+str(v))
-    amount=str(v['value']) if 'value' in v else ' – '.join(str(v[k]) for k in ('minValue','maxValue') if v.get(k) is not None)
-    if not amount: return None
-    return clean(str(obj.get('currency',''))+' '+amount+(' / '+str(v['unitText']) if v.get('unitText') else ''))
-
-def parse_detail(url,html,existing=None):
-    soup=BeautifulSoup(html,'html.parser')
-    main=soup.find('main') or soup
-    # Ignore other vacancies and footer links when interpreting the current job.
-    for related in main.select('aside, footer, nav, .similar-jobs, .related-jobs, [data-testid="similar-jobs"]'):
-        related.decompose()
-    body=clean(main.get_text(' ',strip=True))
-    # A page error, sign-in wall, or fetch failure is not a closed-job signal.
-    heading=main.find('h1')
-    own_heading=not heading or existing and clean(heading.get_text()).lower()==clean(existing.get('title')).lower()
-    if CLOSED.search(body) and own_heading and (heading or len(body)<500):
-        if existing: return {**existing,'closed':True,'verification':'closed','evidence':'Penutupan dinyatakan secara eksplisit di halaman detail sumber.'}
+    if isinstance(obj, str):
+        return obj
+    if not isinstance(obj, dict):
         return None
-    for tag in soup.find_all('script',type='application/ld+json'):
-        try: listings=list(nodes(json.loads(tag.string or tag.get_text())))
-        except (ValueError,TypeError): continue
+    v = obj.get("value", {})
+    if not isinstance(v, dict):
+        return clean(str(obj.get("currency", "")) + " " + str(v))
+    amount = (
+        str(v["value"])
+        if "value" in v
+        else " – ".join(
+            str(v[k]) for k in ("minValue", "maxValue") if v.get(k) is not None
+        )
+    )
+    if not amount:
+        return None
+    return clean(
+        str(obj.get("currency", ""))
+        + " "
+        + amount
+        + (" / " + str(v["unitText"]) if v.get("unitText") else "")
+    )
+
+
+def parse_detail(url, html, existing=None, *, include_filtered=False, board=None):
+    soup = BeautifulSoup(html, "html.parser")
+    if soup.select_one('iframe[src*="captcha"], form input[type="password"]'):
+        raise FetchError("blocked")
+    main = soup.find("main") or soup
+    # Ignore other vacancies and footer links when interpreting the current job.
+    for related in main.select(
+        'aside, footer, nav, .similar-jobs, .related-jobs, [data-testid="similar-jobs"]'
+    ):
+        related.decompose()
+    body = clean(main.get_text(" ", strip=True))
+    # A page error, sign-in wall, or fetch failure is not a closed-job signal.
+    heading = main.find("h1")
+    own_heading = (
+        heading
+        and existing
+        and clean(heading.get_text()).lower() == clean(existing.get("title")).lower()
+    )
+    if (
+        own_heading
+        and not main.select_one('form input[type=password], iframe[src*="captcha"]')
+        and any(
+            CLOSED.fullmatch(clean(tag.get_text(" ", strip=True)).rstrip(".!"))
+            for tag in main.select(
+                '[role="alert"], .job-status, [data-testid="job-status"]'
+            )
+        )
+    ):
+        return {
+            **existing,
+            "closed": True,
+            "verification": "closed",
+            "evidence": "Penutupan dinyatakan secara eksplisit di halaman detail sumber.",
+        }
+    if (
+        board == "Glints"
+        and soup.title
+        and re.search(r"\((?:Closed|Ditutup)\)", soup.title.get_text(), re.I)
+    ):
+        # A stale search link cannot change the state of an existing vacancy.
+        return {"skip": "inactive"}
+    if board == "Dealls" and re.search(
+        r"\b(?:lowongan ini (?:sudah|telah) ditutup|ditutup)\b",
+        re.split("deskripsi pekerjaan|job description", body, flags=re.I)[0][:1200],
+        re.I,
+    ):
+        return {"skip": "inactive"}
+    parsed = employer_job(board, url, soup)
+    if parsed and (include_filtered or "match" in parsed):
+        return parsed
+    for tag in soup.find_all("script", type="application/ld+json"):
+        try:
+            listings = list(nodes(json.loads(tag.string or tag.get_text())))
+        except (ValueError, TypeError):
+            continue
         for p in listings:
-            title=clean(p.get('title')); org=p.get('hiringOrganization') or {}
-            if p.get('url'):
+            if not isinstance(p.get("title"), str):
+                continue
+            title = clean(p.get("title"))
+            org = p.get("hiringOrganization") or {}
+            if not p.get("url") and existing and not own_heading:
+                continue
+            if (
+                existing
+                and title.casefold() != clean(existing.get("title")).casefold()
+                and not p.get("url")
+            ):
+                continue
+            if p.get("url"):
                 try:
-                    if canonical(p['url'])!=canonical(url): continue
-                except (ValueError,TypeError): continue
-            company=clean(org.get('name') if isinstance(org,dict) else org)
-            desc=clean(BeautifulSoup(p.get('description',''),'html.parser').get_text(' '))
-            loc=location_text(p.get('jobLocation'))
-            if p.get('jobLocationType')=='TELECOMMUTE': loc=clean(loc+' Remote')
-            if not loc and existing: loc=existing.get('location','')
-            fit=match(title,desc,loc)
-            if not fit and not existing: continue
-            if not title or not company: continue
-            posted=sourced_date(p.get('datePosted')); deadline=sourced_date(p.get('validThrough'))
-            from radar.core import today
-            if posted and posted>today().isoformat(): posted=None
-            return {'url':canonical(url),'title':title,'company':company,'location':loc,'employment':clean(p.get('employmentType')) or None,'salary':salary_text(p.get('baseSalary')),'postedAt':posted,'postedApprox':False if posted else None,'deadline':deadline,'evidence':desc[:1800],'closed':False,'source':source(url),'verification':'verified',**(fit or {})}
-    # LinkedIn publicly rendered detail (not a search result card).
-    title=soup.find('h1'); company=soup.select_one('.topcard__org-name-link'); desc=soup.select_one('.show-more-less-html__markup'); loc=soup.select_one('.topcard__flavor--bullet')
-    if title and company and desc and loc:
-        title,company,desc,loc=[clean(x.get_text(' ',strip=True)) for x in (title,company,desc,loc)]
-        fit=match(title,desc,loc)
-        if fit or existing:
-            tm=soup.find('time',datetime=True); posted=sourced_date(tm.get('datetime')) if tm else None
-            return {'url':canonical(url),'title':title,'company':company,'location':loc,'employment':None,'salary':None,'postedAt':posted,'postedApprox':False if posted else None,'deadline':None,'evidence':desc[:1800],'closed':False,'source':'LinkedIn','verification':'verified',**(fit or {})}
+                    target = urlsplit(canonical(urljoin(url, p["url"])))
+                    current = urlsplit(canonical(url))
+                    if (target.hostname, target.path) != (
+                        current.hostname,
+                        current.path,
+                    ):
+                        continue
+                except (ValueError, TypeError):
+                    continue
+            company = org.get("name") if isinstance(org, dict) else org
+            if not isinstance(company, str):
+                continue
+            company = clean(company)
+            if not isinstance(p.get("description"), str):
+                continue
+            desc = clean(
+                BeautifulSoup(unescape(p["description"]), "html.parser").get_text(" ")
+            )
+            if not desc:
+                continue
+            extra = []
+            for field in (
+                "experienceRequirements",
+                "qualifications",
+                "skills",
+                "responsibilities",
+            ):
+                value = p.get(field)
+                if isinstance(value, str):
+                    extra.append(
+                        clean(BeautifulSoup(value, "html.parser").get_text(" "))
+                    )
+                elif (
+                    isinstance(value, dict)
+                    and type(value.get("monthsOfExperience")) is int
+                ):
+                    months = value["monthsOfExperience"]
+                    if months >= 0:
+                        extra.append(
+                            f"Minimum {(months + 11) // 12} years of experience"
+                        )
+            if (
+                board in {"Glints", "Dealls"}
+                and heading
+                and clean(heading.get_text(" ", strip=True)).casefold()
+                == title.casefold()
+            ):
+                header = re.split(
+                    r"deskripsi pekerjaan|job description|tentang pekerjaan|lowongan serupa|similar jobs",
+                    body.partition(title)[2],
+                    flags=re.I,
+                )[0][:500]
+                experience = re.search(
+                    r"\b(?:min\.?\s*)?(?:fresh ?grad(?:uate)?s?|less than a year|kurang dari (?:setahun|1 tahun)|\d{1,2}\+?(?:\s*[-–]\s*\d+)?\s*(?:years?|tahun)(?: of)?(?: experience)?)\b",
+                    header,
+                    re.I,
+                )
+                if experience:
+                    extra.append("Work experience: " + experience[0])
+            desc = clean(" ".join(extra + [desc]))
+            loc = location_text(p.get("jobLocation"))
+            if board == "Danamon" and not loc:
+                place = soup.select_one('[itemprop="jobLocation"],.jobGeoLocation')
+                if place:
+                    loc = clean(place.get_text(" ", strip=True))
+            if p.get("jobLocationType") == "TELECOMMUTE":
+                loc = clean(loc + " Remote")
+            if not loc and existing:
+                loc = existing.get("location", "")
+            fit = match(title, desc, loc)
+            if not fit and not existing and not include_filtered:
+                continue
+            if not title or not company:
+                continue
+            posted = sourced_date(p.get("datePosted"))
+            deadline = sourced_date(p.get("validThrough"))
+
+            if (p.get("validThrough") and not deadline) or (
+                p.get("datePosted") and not posted
+            ):
+                continue
+            if not loc or (posted and deadline and deadline < posted):
+                continue
+            if posted and posted > today().isoformat():
+                continue
+            return {
+                "url": canonical(url),
+                "title": title,
+                "company": company,
+                "location": loc,
+                "employment": clean(p.get("employmentType")) or None,
+                "salary": salary_text(p.get("baseSalary")),
+                "postedAt": posted,
+                "postedApprox": False if posted else None,
+                "deadline": deadline,
+                "evidence": desc[:3500],
+                "closed": False,
+                "source": board or source(url),
+                "verification": "verified",
+                **(fit or {}),
+            }
     # Existing listings need an actual job heading and an application control to be reverified.
-    if existing:
-        h=main.find('h1')
-        has_apply=any(re.search(r'^(apply now|apply|lamar|lamar cepat|quick apply|lamaran cepat)',clean(x.get_text(' ',strip=True)),re.I) for x in main.find_all(['a','button']))
-        if h and clean(h.get_text()).lower()==clean(existing.get('title')).lower() and has_apply:
-            return {**existing,'verification':'verified','evidence':body[:1800],'closed':False}
+    if existing and not soup.select_one('script[type="application/ld+json"]'):
+        h = main.find("h1")
+        has_apply = any(
+            re.search(
+                r"^(apply now|apply|lamar|lamar cepat|quick apply|lamaran cepat)",
+                clean(x.get_text(" ", strip=True)),
+                re.IGNORECASE,
+            )
+            for x in main.find_all(["a", "button"])
+        )
+        if (
+            h
+            and clean(h.get_text()).lower() == clean(existing.get("title")).lower()
+            and has_apply
+        ):
+            return {
+                **existing,
+                "verification": "verified",
+                "evidence": existing.get("evidence") or body[:1800],
+                "closed": False,
+            }
     return None
 
-def fetch_detail(pair):
-    url,existing=pair
-    try: return parse_detail(url,get(url).text,existing),None
-    except Exception as e: return None,type(e).__name__+': '+str(e)[:100]
 
-def collect_source(name,old,offset,limit=12):
-    found=[]; candidates=[]; failures=[]; listing_ok=False
-    for board in BOARDS[name]:
+def collect_source(name, old, offset, limit=None):
+    if name in MANUAL:
+        return [], {
+            "status": "manual",
+            "checked": 0,
+            "manualUrls": BOARDS[name],
+            "reason": "restricted"
+            if name in {"JobStreet", "LinkedIn", "Glints"}
+            else "unconfirmed",
+        }
+    interval, cap = LIMITS[name]
+    limit = min(cap, limit) if limit is not None else cap
+    client = Client(min_interval=interval)
+    boards = list(BOARDS[name])
+    labels = {}
+    summaries = {}
+    if name in {"Glints", "Dealls"}:
+        client.end = time.monotonic() + 190
+    host = origin(boards[0])
+    client.check_policy(boards[0])
+    candidates = {}
+    unrecognized = []
+    problem = None
+    for board_index, board in enumerate(boards):
         try:
-            soup=BeautifulSoup(get(board).text,'html.parser'); listing_ok=True
-            host=urlsplit(board).hostname
-            for a in soup.find_all('a',href=True):
-                u=urljoin(board,a['href']); uh=urlsplit(u).hostname or ''
-                if u.startswith('https://') and (source(u)==name or name=='Karier perusahaan' and uh==host) and DETAIL.search(u):
-                    if u not in candidates: candidates.append(u)
-        except Exception as e: failures.append(type(e).__name__+': '+str(e)[:80])
-    historical=[j for j in old if source(j['url'])==name and not j.get('closed')]
-    if historical:
-        pos=offset%len(historical); historical=historical[pos:]+historical[:pos]
-    lookup={canonical(j['url']):j for j in old}
-    urls=list(dict.fromkeys(candidates[:limit//2]+[j['url'] for j in historical[:limit]]))[:limit]
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results=list(pool.map(fetch_detail,[(u,lookup.get(canonical(u))) for u in urls]))
-    verified=0
-    for job,error in results:
-        if job: found.append(job); verified+=1
-        if error: failures.append(error)
-    status='ok' if verified else 'error'
-    return found,{'source':name,'status':status,'found':verified,'checked':len(urls),'error':None if status=='ok' else ('; '.join(failures[:2]) or ('Halaman tersedia tetapi detail terverifikasi tidak berhasil diekstrak.' if listing_ok else 'Sumber tidak tersedia.'))}
+            response = client.get(board)
+        except FetchError as err:
+            if err.code in (404, 410) and not err.wait:
+                problem = err
+                continue
+            if summaries:
+                problem = err
+                break
+            raise
+        soup = BeautifulSoup(response.text, "html.parser")
+        if soup.select_one('iframe[src*="captcha"]') or (
+            soup.select_one("input[type=password]") and not soup.select_one("main")
+        ):
+            raise FetchError("blocked")
+        empty = bool(
+            re.search(
+                r"\b(no jobs found|0 results|no results found|tidak ada lowongan ditemukan|no open positions|no matching jobs|belum ada lowongan|tidak ada lowongan|belum ada pekerjaan|tidak ada pekerjaan|no job openings|no vacancies|0 job offers)\b",
+                soup.get_text(" ", strip=True),
+                re.I,
+            )
+        )
+        if name == "Kalibrr":
+            summaries.update(cards(soup, board))
+        recognized = empty
+        for a in soup.select("a[href]"):
+            try:
+                u = canonical(urljoin(response.url or board, a["href"]))
+                if (
+                    name == "BNP Paribas"
+                    and re.fullmatch(re.escape(boards[0]) + r"page/[2-5]", u)
+                    and u + "/" not in boards
+                ):
+                    boards.append(u + "/")
+                if origin(u) == host and detail_url(name, u):
+                    recognized = True
+                    label = a.get_text(" ", strip=True)
+                    if len(label) > len(labels.get(u, "")):
+                        labels[u] = label
+                    rank = priority(u, label)
+                    candidates[u] = min(candidates.get(u, 3), rank)
+            except (ValueError, FetchError):
+                continue
+        if not recognized and name == "BNP Paribas":
+            for u in job_sitemap(client, board):
+                candidates[u] = priority(u, "")
+                recognized = True
+        if not recognized:
+            unrecognized.append(board_index)
+            problem = problem or FetchError("parse_error")
+    if name == "Kalibrr":
+        if candidates and not summaries:
+            problem = problem or FetchError("parse_error")
+        jobs = [job for job in summaries.values() if job]
+        return jobs, {
+            **health(len(summaries), problem),
+            "discovered": len(candidates),
+            "listingOnly": True,
+            "unrecognized": unrecognized,
+        }
+    candidates = (
+        balanced(candidates, labels)
+        if name in {"Glints", "Dealls"}
+        else sorted(candidates, key=candidates.get)
+    )
+    lookup = {}
+    for row in old:
+        url = url_of(row)
+        if (
+            url
+            and urlsplit(url).hostname == host
+            and detail_url(name, url)
+            and valid_job(row)
+        ):
+            lookup[url] = row
+    active = [u for u, j in lookup.items() if not j.get("closed")]
+    if active:
+        pos = offset % len(active)
+        active = active[pos:] + active[:pos]
+    # Newly discovered URLs do not compete with the same top search results every run.
+    new = [url for url in candidates if url not in lookup]
+    if new:
+        # Reserve half of each discovery slice for high-priority openings.
+        # Rotate the rest to avoid starvation behind the same search results.
+        keep = max(1, limit // 4 if active else limit // 2)
+        rotating = new[keep:]
+        if rotating:
+            pos = offset % len(rotating)
+            new = new[:keep] + rotating[pos:] + rotating[:pos]
+    reserved = limit // 2 if active else limit
+    urls = list(
+        dict.fromkeys(new[:reserved] + active + new[reserved:] + list(candidates))
+    )[:limit]
+    found = []
+    checked = 0
+    for url in urls:
+        checked += 1
+        try:
+            response = client.get(url + "/" if name == "BNP Paribas" else url)
+            if response.url and canonical(response.url) != url:
+                raise FetchError("parse_error")
+            job = parse_detail(
+                url, response.text, lookup.get(url), include_filtered=True, board=name
+            )
+            if job and job.get("skip") == "inactive":
+                continue
+            if job and valid_job(job):
+                same = url in lookup and all(
+                    clean(job.get(k)).casefold() == clean(lookup[url].get(k)).casefold()
+                    for k in ("title", "company")
+                )
+                if same or "match" in job:
+                    job["source"] = name
+                    if "match" not in job and not job.get("closed"):
+                        job["statusChecked"] = True
+                    found.append(job)
+            else:
+                problem = problem or FetchError("parse_error")
+        except FetchError as err:
+            problem = err
+            if err.code not in (404, 410) or err.wait:
+                break
+        except (ValueError, TypeError, AttributeError, KeyError):
+            problem = problem or FetchError("parse_error")
+    return found, {
+        **health(checked, problem),
+        "discovered": len(candidates),
+        "unrecognized": unrecognized,
+    }
 
-def collect_lever(slug,company,old):
-    name=company+' · Karier'
-    try:
-        posts=get('https://api.lever.co/v0/postings/'+slug+'?mode=json').json()
-        if not isinstance(posts,list): raise FetchError('Invalid feed')
-        result=[]
-        # The posting feed is an authoritative active-job list; creation time is not publication time.
-        for p in posts:
-            cat=p.get('categories') or {}; loc=' / '.join(cat.get('allLocations') or []) or cat.get('location','')
-            desc=clean(p.get('descriptionPlain','')+' '+p.get('additionalPlain','')+' '+' '.join(BeautifulSoup(x.get('content',''),'html.parser').get_text(' ') for x in p.get('lists',[])))
-            fit=match(p.get('text'),desc,loc)
-            if not fit: continue
-            url=p.get('hostedUrl','')
-            if not url.startswith('https://jobs.lever.co/'+slug+'/'): continue
-            result.append({'url':url,'title':p['text'],'company':company,'location':loc,'employment':cat.get('commitment'),'salary':None,'postedAt':None,'postedApprox':None,'deadline':None,'evidence':desc[:1800],'closed':False,'verification':'verified','source':name,**fit})
-        return result,{'source':name,'status':'ok','found':len(result),'checked':len(posts),'error':None}
-    except Exception as e:return [],{'source':name,'status':'error','found':0,'checked':0,'error':type(e).__name__+': '+str(e)[:120]}
+
+def health(checked, problem=None):
+    if not problem:
+        return {"status": "ok", "checked": checked}
+    return {
+        "status": problem.state,
+        "checked": checked,
+        "http": problem.code,
+        "wait": problem.wait,
+        **({"reason": problem.reason} if problem.reason else {}),
+        **({"stage": problem.stage} if problem.stage else {}),
+    }
+
+
+def feed_job(post, slug, company, greenhouse):
+    if greenhouse:
+        title = post["title"]
+        loc = post["location"]["name"]
+        desc = BeautifulSoup(unescape(post["content"]), "html.parser").get_text(" ")
+        url = post["absolute_url"]
+        if not re.fullmatch(
+            r"https://(?:job-)?boards\.greenhouse\.io/" + slug + r"/jobs/\d+(?:\?.*)?",
+            url,
+        ):
+            raise ValueError
+        employment = None
+    else:
+        title = post["text"]
+        cat = post.get("categories") or {}
+        loc = " / ".join(cat.get("allLocations") or []) or cat.get("location", "")
+        desc = " ".join(
+            [post.get("descriptionPlain") or "", post.get("additionalPlain") or ""]
+            + [
+                BeautifulSoup(item["content"], "html.parser").get_text(" ")
+                for item in post.get("lists", [])
+            ]
+        )
+        url = post["hostedUrl"]
+        if not url.startswith("https://jobs.lever.co/" + slug + "/"):
+            raise ValueError
+        if (
+            str(post.get("country", "")).upper() == "ID"
+            and "indonesia" not in loc.lower()
+        ):
+            loc = clean(loc + " Indonesia")
+        employment = cat.get("commitment")
+    if not isinstance(title, str) or not title.strip() or not isinstance(loc, str):
+        raise ValueError
+    fit = match(title, desc, loc)
+    if fit:
+        return {
+            "url": canonical(url),
+            "title": clean(title),
+            "company": company,
+            "location": loc,
+            "employment": clean(employment) or None,
+            "evidence": clean(desc)[:1800],
+            "closed": False,
+            "verification": "verified",
+            "source": company + " · Karier",
+            **fit,
+        }
+
+
+def collect_feed(slug, company, greenhouse=False, *, client=None):
+    url = (
+        "https://boards-api.greenhouse.io/v1/boards/" + slug + "/jobs?content=true"
+        if greenhouse
+        else "https://api.lever.co/v0/postings/" + slug + "?mode=json"
+    )
+    payload = (client or Client()).for_feed(url).json()
+    posts = payload.get("jobs") if greenhouse else payload
+    if not isinstance(posts, list):
+        raise FetchError("parse_error")
+    found = []
+    problem = None
+    for post in posts:
+        try:
+            job = feed_job(post, slug, company, greenhouse)
+            if job:
+                found.append(job)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            problem = FetchError("parse_error")
+    return found, health(len(posts), problem)

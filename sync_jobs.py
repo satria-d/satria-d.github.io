@@ -1,29 +1,320 @@
-import argparse,json,os,tempfile
+import argparse
+import json
+import os
+import tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor,as_completed
-from radar.core import now,merge
-from radar.collect import BOARDS,FEEDS,collect_source,collect_lever
 
-def run(path,feeds_only=False):
-    previous=json.loads(path.read_text()) if path.exists() else {'jobs':[]}
-    at=now(); offset=int(previous.get('runCount',0))*6
-    tasks=[('feed',slug,company) for slug,company in FEEDS]
-    if not feeds_only: tasks += [('web',name,None) for name in BOARDS]
-    updates=[]; statuses=[]
-    def collect(task):
-        kind,a,b=task
-        return collect_lever(a,b,previous['jobs']) if kind=='feed' else collect_source(a,previous['jobs'],offset)
+from radar import alerts, jooble
+from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
+from radar.core import key, merge, now, today, url_of, valid_job
+from radar.feeds import LEVER, REMOTE, collect_remote
+from radar.http_client import Client, FetchError
+
+
+def collect_one(
+    task, old, offset, prior, at, client=None, jooble_key=None, alert_credentials=None
+):
+    name, feed = task
+    start = datetime.fromisoformat(at)
+    if name not in MANUAL and prior.get("retryAt"):
+        try:
+            if datetime.fromisoformat(prior["retryAt"]) > start:
+                return [], {**prior, "cooldown": True, "found": 0, "checked": 0}
+        except (ValueError, TypeError):
+            pass
+    try:
+        if name == alerts.NAME:
+            jobs, info = alerts.search(alert_credentials)
+        elif name == jooble.NAME:
+            jobs, info = jooble.search(jooble_key)
+        elif name in REMOTE:
+            jobs, info = collect_remote(name, old)
+        elif feed:
+            jobs, info = collect_feed(*feed, client=client)
+        else:
+            jobs, info = collect_source(name, old, offset)
+        info = dict(info)
+        accepted = {url_of(row): row for row in jobs if valid_job(row)}
+        if any(not valid_job(row) for row in jobs) and info["status"] == "ok":
+            info["status"] = "parse_error"
+    except FetchError as err:
+        accepted, info = {}, health(0, err)
+    except Exception:  # noqa: BLE001 - isolate source failures and suppress sensitive exception text
+        # No source-provided exception, response body or URL should reach CI.
+        accepted, info = {}, health(0, FetchError("parse_error"))
+    status = info["status"]
+    wait = info.pop("wait", 0)
+    info.update(source=name, found=len(accepted), at=at)
+    if wait:
+        info["retryAfter"] = int(wait) + 1
+    if status == "ok":
+        info.update(lastSuccess=at, failures=0)
+    elif status != "manual":
+        failures = prior.get("failures", 0)
+        failures = 1 + (
+            failures if type(failures) == int and 0 <= failures < 10000 else 0
+        )
+        base = 24 if status in ("blocked", "policy") else 6
+        delay = max(
+            min(72, base * 2 ** min(failures - 1, 4)) * 3600, info.get("retryAfter", 0)
+        )
+        info.update(
+            failures=failures,
+            lastSuccess=prior.get("lastSuccess"),
+            retryAt=(datetime.now(UTC) + timedelta(seconds=delay)).isoformat(
+                timespec="seconds"
+            ),
+        )
+    if name == "Jobs Every Hour" and status == "ok":
+        info["retryAt"] = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    if name == jooble.NAME and status == "ok":
+        # Eight requests per six-hour window, at most three attempts each.
+        info["retryAt"] = (start + timedelta(hours=6)).isoformat()
+    return list(accepted.values()), info
+
+
+def coverage(updates, statuses, old):
+    automatic = [
+        s
+        for s in statuses
+        if s["status"] != "manual" and s.get("source") != "Himalayas"
+    ]
+    attempted = [s for s in automatic if not s.get("cooldown")]
+    known = {url_of(j) for j in old}
+    day = today().isoformat()
+    closed = {url_of(j) for j in old if url_of(j) and j.get("closed")}
+    active = [
+        j
+        for j in updates
+        if not j.get("closed")
+        and not j.get("statusChecked")
+        and not (j.get("verification") == "snippet" and url_of(j) in closed)
+        and (not j.get("deadline") or j["deadline"] >= day)
+    ]
+
+    def categories(rows):
+        return dict(Counter(j.get("category") or "Lainnya" for j in rows.values()))
+
+    unique = {}
+    representatives = {}
+    source_groups = {}
+    for j in sorted(
+        active,
+        key=lambda j: (
+            j.get("verification") == "snippet",
+            j.get("experienceEvidence") != "explicit",
+            not j.get("postedAt"),
+        ),
+    ):
+        unique.setdefault(url_of(j), j)
+        group = key(unique[url_of(j)])
+        representatives.setdefault(group, j)
+        source_groups.setdefault(j.get("source"), {}).setdefault(group, j)
+    groups = {}
+    for job in active:
+        groups.setdefault(key(unique[url_of(job)]), set()).add(job.get("source"))
+    by_source = {}
+    for row in active:
+        by_source.setdefault(row.get("source"), set()).add(url_of(row))
+    for info in attempted:
+        urls = by_source.get(info.get("source"), set())
+        local = source_groups.get(info.get("source"), {})
+        info.update(
+            estimatedUnique=len(local),
+            categories=categories(local),
+            activeUrls=len(urls),
+            newUrls=len(urls - known),
+            exclusive=sum(owners == {info.get("source")} for owners in groups.values()),
+        )
+    return {
+        "attempted": len(attempted),
+        "configured": len(automatic),
+        "successful": sum(s["status"] == "ok" for s in attempted),
+        "activeUrls": len(unique),
+        "newUrls": len(unique.keys() - known),
+        "estimatedUnique": len(groups),
+        "categories": categories(representatives),
+        "overlap": len(unique) - len(groups),
+        "knownDates": sum(bool(j.get("postedAt")) for j in unique.values()),
+        "graduateSignals": sum(
+            j.get("experienceSignal") == "graduate"
+            and not j.get("actuarialCredential")
+            and j.get("verification") != "snippet"
+            for j in unique.values()
+        ),
+        "explicit": sum(
+            j.get("experienceEvidence") == "explicit" for j in unique.values()
+        ),
+    }
+
+
+def save(path, snapshot):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=path.parent, delete=False, encoding="utf-8"
+        ) as f:
+            tmp = Path(f.name)
+            json.dump(snapshot, f, ensure_ascii=False, allow_nan=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)
+
+
+def gather(
+    old, count, prior, feeds_only, at=None, jooble_key=None, alert_credentials=None
+):
+    at = at or now()
+    lever = [(company + " · Karier", (slug, company)) for slug, company in LEVER]
+    tasks = [(name, None) for name in REMOTE]
+    if alert_credentials:
+        tasks.append((alerts.NAME, None))
+    if jooble_key:
+        tasks.append((jooble.NAME, None))
+    if not feeds_only:
+        tasks.extend((name, None) for name in BOARDS)
+
+    def collect(task, client=None):
+        return collect_one(
+            task,
+            old,
+            count * 6,
+            prior.get(task[0], {}),
+            at,
+            client,
+            jooble_key,
+            alert_credentials,
+        )
+
+    def same_host():
+        # All Lever tenants share a host. Serialize them and carry host-wide
+        # denials across both remaining tenants and subsequent runs.
+        client = Client()
+        results = []
+        block = None
+        for name, _ in lever:
+            previous_status = prior.get(name, {})
+            if not previous_status.get("hostPause"):
+                continue
+            try:
+                if datetime.fromisoformat(
+                    previous_status["retryAt"]
+                ) > datetime.fromisoformat(at):
+                    block = previous_status
+                    break
+            except (KeyError, ValueError, TypeError):
+                continue
+        for task in lever:
+            name = task[0]
+            if block:
+                results.append(
+                    (
+                        [],
+                        {
+                            "source": name,
+                            "status": block.get("status", "unavailable"),
+                            "http": block.get("http"),
+                            "at": prior.get(name, {}).get("at"),
+                            "checked": 0,
+                            "found": 0,
+                            "hostPause": True,
+                            "cooldown": True,
+                            "retryAt": block["retryAt"],
+                            "lastSuccess": prior.get(name, {}).get("lastSuccess"),
+                            "failures": prior.get(name, {}).get("failures", 0),
+                        },
+                    )
+                )
+                continue
+            jobs, status = collect(task, client)
+            results.append((jobs, status))
+            if not status.get("cooldown") and (
+                client.policy_failed
+                or status["status"] in {"blocked", "rate_limited"}
+                or status.get("retryAfter")
+            ):
+                status["hostPause"] = True
+                block = status
+        return results
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for jobs,status in pool.map(collect,tasks):
-            updates.extend(jobs); statuses.append({**status,'at':at})
-    snapshot={**previous,'jobs':merge(previous['jobs'],updates,at),'lastAttempt':at,'lastSync':at if any(s['status']=='ok' for s in statuses) else previous.get('lastSync'),'sources':statuses,'runCount':previous.get('runCount',0)+1,'engine':'python-public-sources-v1'}
-    path.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,delete=False,encoding='utf-8') as f:
-        json.dump(snapshot,f,ensure_ascii=False,indent=2); tmp=f.name
-    os.replace(tmp,path)
-    for s in statuses: print(s['source']+': '+s['status']+'; verified='+str(s['found'])+(' ('+s['error']+')' if s.get('error') else ''))
-    print('Stored:',len(snapshot['jobs']),'jobs. Previous records preserved.')
+        shared = pool.submit(same_host)
+        other = list(pool.map(collect, tasks))
+        results = shared.result() + other
+    return results
+
+
+def run(path, feeds_only=False, jooble_key=None, alert_credentials=None):
+    previous = (
+        json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"jobs": []}
+    )
+    if not isinstance(previous, dict) or not isinstance(previous.get("jobs"), list):
+        raise TypeError("Invalid history")
+    old = previous["jobs"]
+    at = now()
+    count = previous.get("runCount", 0)
+    if type(count) is not int or count < 0:
+        count = 0
+    sources = previous.get("sources")
+    prior = {
+        s["source"]: s
+        for s in (sources if isinstance(sources, list) else [])
+        if isinstance(s, dict) and isinstance(s.get("source"), str)
+    }
+    results = gather(old, count, prior, feeds_only, at, jooble_key, alert_credentials)
+    updates = [job for jobs, _ in results for job in jobs]
+    statuses = [status for _, status in results]
+    success = any(
+        not s.get("cooldown")
+        and (s["status"] == "ok" or s["found"])
+        and s["source"] != "Himalayas"
+        for s in statuses
+    )
+    report = coverage(updates, statuses, old)
+    if feeds_only:
+        statuses.extend(
+            {**v, "cooldown": True, "checked": 0, "found": 0}
+            for k, v in prior.items()
+            if k in BOARDS
+        )
+    snapshot = {
+        **previous,
+        "jobs": merge(old, updates, at) if success else old,
+        "lastAttempt": at,
+        "lastSync": at if success else previous.get("lastSync"),
+        "sources": statuses,
+        "runCount": count + 1,
+        "engine": "python-public-sources-v6",
+        "coverage": report,
+    }
+    save(path, snapshot)
     return snapshot
-if __name__=='__main__':
-    parser=argparse.ArgumentParser(); parser.add_argument('--path',type=Path,default=Path('data/jobs.json')); parser.add_argument('--feeds-only',action='store_true'); args=parser.parse_args()
-    run(args.path,args.feeds_only)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--path", type=Path, default=Path("data/jobs.json"))
+    parser.add_argument("--feeds-only", action="store_true")
+    args = parser.parse_args()
+    try:
+        credentials = (
+            os.environ.pop("RADAR_ALERT_USER", ""),
+            os.environ.pop("RADAR_ALERT_APP_PASSWORD", ""),
+        )
+        run(
+            args.path,
+            args.feeds_only,
+            os.environ.pop("JOOBLE_ID_KEY", None),
+            credentials if any(credentials) else None,
+        )
+    except Exception:  # noqa: BLE001 - isolate source failures and suppress sensitive exception text
+        raise SystemExit(
+            "Sync failed. Check history format and file permissions."
+        ) from None

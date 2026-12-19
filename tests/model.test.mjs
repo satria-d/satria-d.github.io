@@ -1,6 +1,216 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {today,daysAgo,normalized,filterJobs,metrics,ageLabel} from '../web/model.mjs';
-const now=new Date('2026-11-20T18:00:00Z'); // 21 Nov WIB
-const sample=[{title:'Actuarial Analyst',company:'A',location:'Jakarta',category:'Aktuaria',source:'LinkedIn',sources:[{name:'Karier resmi'}],match:95,postedAt:'2026-11-20',closed:false},{title:'Data Analyst',company:'B',location:'Bandung',category:'Data & BI',source:'Glints',postedAt:null,firstSeen:'2026-11-21',closed:false},{title:'Credit Analyst',company:'C',location:'Jakarta',category:'Risk & Kredit',source:'Kalibrr',postedAt:'2026-11-19',deadline:'2026-11-20',closed:false},{title:'Graduate Program',company:'D',location:'Indonesia',category:'MT / ODP',source:'Karier resmi',postedAt:'2026-11-22',deadline:'2026-11-24',closed:false}];
-test('WIB day boundary and expired deadlines are consistent across filters and metrics',()=>{assert.equal(today(now),'2026-11-21');assert.equal(daysAgo('2026-11-20',now),1);const jobs=normalized(sample,now);assert.equal(jobs[2].closed,true);assert.equal(filterJobs(jobs,{scope:'closed'},now).length,1);assert.deepEqual(metrics(jobs,now),{active:3,recent:1,deadline:1});});
-test('Combined category/location/source filters and missing dates do not use discovery timestamps',()=>{const jobs=normalized(sample,now);assert.equal(filterJobs(jobs,{category:'Aktuaria',location:'Jakarta',source:'Karier resmi'},now)[0].company,'A');assert.deepEqual(filterJobs(jobs,{age:'unknown'},now).map(j=>j.company),['B']);assert.equal(filterJobs(jobs,{age:'0'},now).length,0);assert.equal(ageLabel(null,false,now),'Tanggal posting belum tercantum');});
-test('Archived duplicate never hides an active vacancy',()=>{const j=sample[0];assert.equal(normalized([{...j,closed:true},j],now).length,1);assert.equal(normalized([{...j,closed:true},j],now)[0].closed,false);assert.equal(filterJobs(normalized(sample,now),{query:'nothing-matches'},now).length,0);});
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  today,
+  daysAgo,
+  normalized,
+  filterJobs,
+  metrics,
+  ageLabel,
+} from '../web/model.mjs';
+const now = new Date('2026-11-20T18:00:00Z'); // 21 Nov WIB
+const sample = [
+  {
+    title: 'Actuarial Analyst',
+    company: 'A',
+    location: 'Jakarta',
+    category: 'Aktuaria',
+    source: 'LinkedIn',
+    sources: [{ name: 'Karier resmi' }],
+    match: 95,
+    postedAt: '2026-11-20',
+    closed: false,
+  },
+  {
+    title: 'Data Analyst',
+    company: 'B',
+    location: 'Bandung',
+    category: 'Data & BI',
+    source: 'Glints',
+    postedAt: null,
+    firstSeen: '2026-11-21',
+    closed: false,
+  },
+  {
+    title: 'Credit Analyst',
+    company: 'C',
+    location: 'Jakarta',
+    category: 'Risk & Kredit',
+    source: 'Kalibrr',
+    postedAt: '2026-11-19',
+    deadline: '2026-11-20',
+    closed: false,
+  },
+  {
+    title: 'Graduate Program',
+    company: 'D',
+    location: 'Indonesia',
+    category: 'MT / ODP',
+    source: 'Karier resmi',
+    postedAt: '2026-11-22',
+    deadline: '2026-11-24',
+    closed: false,
+  },
+];
+test('WIB day boundary and expired deadlines are consistent across filters and metrics', () => {
+  assert.equal(today(now), '2026-11-21');
+  assert.equal(daysAgo('2026-11-20', now), 1);
+  const jobs = normalized(sample, now);
+  assert.equal(jobs[2].closed, true);
+  assert.equal(filterJobs(jobs, { scope: 'closed' }, now).length, 1);
+  assert.deepEqual(metrics(jobs, now), { active: 3, recent: 1, deadline: 1 });
+});
+test('Combined category/location/source filters and missing dates do not use discovery timestamps', () => {
+  const jobs = normalized(sample, now);
+  assert.equal(
+    filterJobs(
+      jobs,
+      { category: 'Aktuaria', location: 'Jakarta', source: 'Karier resmi' },
+      now,
+    )[0].company,
+    'A',
+  );
+  assert.deepEqual(
+    filterJobs(jobs, { age: 'unknown' }, now).map((j) => j.company),
+    ['B'],
+  );
+  assert.equal(filterJobs(jobs, { age: '0' }, now).length, 0);
+  assert.equal(ageLabel(null, false, now), 'Tanggal posting belum tercantum');
+});
+test('Archived duplicate never hides an active vacancy', () => {
+  const j = sample[0];
+  assert.equal(normalized([{ ...j, closed: true }, j], now).length, 1);
+  assert.equal(normalized([{ ...j, closed: true }, j], now)[0].closed, false);
+  assert.equal(
+    filterJobs(normalized(sample, now), { query: 'nothing-matches' }, now)
+      .length,
+    0,
+  );
+});
+test('Mixed records, malformed dates and source arrays cannot crash filters', () => {
+  const rows = normalized(
+    [
+      null,
+      {},
+      12,
+      { title: 1, company: 'A' },
+      {
+        ...sample[0],
+        sources: {},
+        location: 7,
+        deadline: '2000-02-30',
+        postedAt: 42,
+        firstSeen: [],
+      },
+      { ...sample[0], company: 'C', sources: [null], deadline: 'bad' },
+    ],
+    now,
+  );
+  assert.equal(
+    filterJobs(rows, { source: 'LinkedIn', age: 'unknown' }, now).length,
+    1,
+  );
+  assert.equal(metrics(rows, now).active, 2);
+  assert.equal(filterJobs(rows, { location: 'Bandung' }).length, 0);
+});
+test('Equivalent active vacancies retain both filter sources', () => {
+  const jobs = normalized([sample[0], { ...sample[0], source: 'Extra' }], now);
+  assert.equal(jobs.length, 1);
+  assert.equal(filterJobs(jobs, { source: 'Extra' }).length, 1);
+});
+
+test('Separate opening IDs survive same-title grouping, with cross-post URLs credited', () => {
+  const j = { ...sample[0], url: 'https://example.org/1' };
+  const jobs = normalized(
+    [
+      j,
+      { ...j, url: 'https://example.org/2' },
+      { ...j, source: 'Jobicy', url: 'https://jobicy.com/jobs/3' },
+    ],
+    now,
+  );
+  assert.equal(jobs.length, 2);
+  assert.equal(jobs[0].links[1].url, 'https://jobicy.com/jobs/3');
+  assert.equal(filterJobs(jobs, { source: 'Jobicy' }, now).length, 1);
+});
+test('An archived requisition and new one with a different URL remain accessible', () => {
+  const j = { ...sample[0], url: 'https://example.org/1', closed: true };
+  const jobs = normalized(
+    [j, { ...j, url: 'https://example.org/2', closed: false }],
+    now,
+  );
+  assert.equal(filterJobs(jobs, { scope: 'closed' }, now).length, 1);
+  assert.equal(filterJobs(jobs, {}, now).length, 1);
+});
+test('Expiry time is respected and unknown dates cannot trigger closure', () => {
+  const j = { ...sample[0], expiresAt: '2026-11-20T17:59:59Z' };
+  assert.equal(normalized([j], now)[0].closed, true);
+  assert.equal(
+    normalized([{ ...j, expiresAt: 'unknown' }], now)[0].closed,
+    false,
+  );
+});
+test('Indonesian company aliases group across sources, preserving all links', () => {
+  const j = {
+    ...sample[0],
+    company: 'PT. Nusantara Tbk',
+    location: 'Kota Bandung, Indonesia',
+    source: 'Dealls',
+    url: 'https://dealls.com/1',
+  };
+  const other = {
+    ...j,
+    company: 'Nusantara',
+    location: 'Bandung',
+    source: 'Glints',
+    url: 'https://glints.com/2',
+  };
+  const result = normalized([j, other], now);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].links.length, 2);
+  assert.equal(filterJobs(result, { source: 'Glints' }, now).length, 1);
+});
+test('Greater Jakarta excludes Bandung, malformed timestamps do not close jobs', () => {
+  const rows = normalized(
+    ['Depok', 'Tangerang', 'Jakarta Selatan', 'Bandung'].map((location, i) => ({
+      ...sample[0],
+      location,
+      expiresAt: i ? '12/12/2001' : '2001-02-30T00:00:00Z',
+    })),
+    now,
+  );
+  assert.equal(filterJobs(rows, { location: 'Jabodetabek' }, now).length, 3);
+  assert.equal(rows.filter((j) => j.closed).length, 0);
+});
+test('Financial cross-posts keep separate specialties and multi-city postings', () => {
+  const first = {
+    ...sample[0],
+    company: 'PT. Sample (Persero) Tbk',
+    title: 'Actuarial Analyst',
+    location: 'Jakarta Selatan',
+    source: 'Kalibrr',
+    url: 'https://example.org/a',
+  };
+  const other = {
+    ...first,
+    company: 'Sample',
+    location: 'DKI Jakarta, Indonesia',
+    source: 'Glints',
+    url: 'https://example.org/b',
+  };
+  const result = normalized(
+    [
+      first,
+      other,
+      { ...other, location: 'Jakarta / Bandung', url: 'https://example.org/c' },
+      {
+        ...other,
+        title: 'Actuarial Analyst (Reserving)',
+        url: 'https://example.org/d',
+      },
+    ],
+    now,
+  );
+  assert.equal(result.length, 3);
+  assert.equal(result[0].links.length, 2);
+});
