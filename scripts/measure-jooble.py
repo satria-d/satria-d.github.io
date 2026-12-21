@@ -34,6 +34,7 @@ def main():
         "apiRequests",
         "completedQueries",
         "invalidRows",
+        "issues",
         "checked",
         "matchedRows",
         "found",

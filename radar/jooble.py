@@ -34,22 +34,31 @@ def searches(rotation=0):
     ]
 
 
+class Incomplete(ValueError):
+    """A well-formed listing can omit an employer or a usable summary."""
+
+
 def listing(row):
     fields = ("link", "title", "location", "company", "snippet")
-    if not isinstance(row, dict) or not all(
-        isinstance(row.get(k), str) and row[k].strip() for k in fields
-    ):
-        raise ValueError
+    if not isinstance(row, dict):
+        raise ValueError("row")
+    for name in fields:
+        if row.get(name) is None or (
+            isinstance(row[name], str) and not row[name].strip()
+        ):
+            raise Incomplete(name)
+        if not isinstance(row[name], str):
+            raise ValueError("type")
     url = row["link"]
     path = urlsplit(url).path
     listing_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
     if origin(url) != "id.jooble.org" or not listing_id:
-        raise ValueError
+        raise ValueError("link")
     if row.get("id") is not None and str(row["id"]) != listing_id[1]:
-        raise ValueError
+        raise ValueError("id")
     desc = clean(BeautifulSoup(row["snippet"], "html.parser").get_text(" "))
     if not desc:
-        raise ValueError
+        raise Incomplete("snippet")
     fit = match(row["title"], desc, row["location"])
     if fit:
         updated = sourced_date(row.get("updated"))
@@ -82,6 +91,7 @@ def search(key, rotation=0):
     results = {}
     problem = None
     counts = Counter()
+    issues = Counter()
     try:
         client.check_policy("https://id.jooble.org/")
         for keywords, location in searches(rotation):
@@ -103,16 +113,26 @@ def search(key, rotation=0):
             ):
                 raise ValueError
             counts["completed"] += 1
+            complete = 0
             for row in data["jobs"]:
                 checked += 1
                 try:
                     job = listing(row)
+                    complete += 1
                     if job and key.lower() not in str(job).lower():
                         counts["matched"] += 1
                         results.setdefault(job["listingId"], job)
-                except (ValueError, TypeError, FetchError):
-                    counts["rejected"] += 1
+                except Incomplete as error:
+                    issues["missing_" + str(error)] += 1
+                except (ValueError, TypeError, FetchError) as error:
+                    issues[
+                        str(error)
+                        if str(error) in ("link", "id", "type", "row")
+                        else "other"
+                    ] += 1
                     problem = FetchError("parse_error")
+            if data["jobs"] and not complete:
+                problem = FetchError("parse_error")
     except FetchError as err:
         problem = err
     except (ValueError, TypeError, AttributeError, KeyError):
@@ -122,7 +142,8 @@ def search(key, rotation=0):
         **health(checked, problem),
         "apiRequests": client.api_requests,
         "completedQueries": counts["completed"],
-        "invalidRows": counts["rejected"],
+        "invalidRows": sum(issues.values()),
+        "issues": dict(issues),
         "matchedRows": counts["matched"],
         "repeatedIds": counts["matched"] - len(jobs),
         "uniqueJobs": len({group_key(j) for j in jobs}),
