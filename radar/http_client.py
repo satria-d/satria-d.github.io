@@ -11,6 +11,7 @@ import requests
 from protego import Protego
 
 AGENT = "RadarKarier"
+PUBLIC_SEARCH = {"jobseveryhour.com","api.fungsi.id"}
 MAX_BYTES = 6_000_000
 
 
@@ -91,7 +92,7 @@ class Client:
                 "User-Agent": AGENT
                 + "/1.0 (personal career tracker; public pages only)",
                 "Accept": "application/json, text/event-stream"
-                if url == "https://jobseveryhour.com/mcp"
+                if url in {f"https://{name}/mcp" for name in PUBLIC_SEARCH}
                 else "application/json,text/html,text/plain",
             },
             allow_redirects=False,
@@ -123,8 +124,8 @@ class Client:
             not (
                 self.host == "id.jooble.org"
                 and url.startswith("https://id.jooble.org/api/")
-                or self.host == "jobseveryhour.com"
-                and url == "https://jobseveryhour.com/mcp"
+                or self.host in PUBLIC_SEARCH
+                and url == f"https://{self.host}/mcp"
                 and isinstance(payload, dict)
                 and (
                     payload.get("method")

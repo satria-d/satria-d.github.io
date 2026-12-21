@@ -12,11 +12,12 @@ URL = "https://jobseveryhour.com/mcp"
 
 
 class Published:
-    def __init__(self, client):
+    def __init__(self, client, url=URL):
+        self.url = url
         self.client = client
         self.sequence = 0
         if not client.host:
-            client.check_policy(URL)
+            client.check_policy(self.url)
         self.request(
             "initialize",
             dict(
@@ -34,7 +35,7 @@ class Published:
         if not notify:
             message["id"] = self.sequence
         try:
-            response = self.client.get(URL, payload=message)
+            response = self.client.get(self.url, payload=message)
         except FetchError as err:
             if notify and err.code in (202, 204) and not err.wait:
                 return
