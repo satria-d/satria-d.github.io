@@ -2,6 +2,7 @@ export const categories = [
   'MT / ODP',
   'Aktuaria',
   'Underwriting',
+  'Asuransi',
   'Risk & Kredit',
   'Data & BI',
   'Perbankan',
@@ -10,6 +11,7 @@ export const colors = {
   'MT / ODP': 'green',
   Aktuaria: 'purple',
   Underwriting: 'blue',
+  Asuransi: 'teal',
   'Risk & Kredit': 'blue',
   'Data & BI': 'sand',
   Perbankan: 'teal',
@@ -137,7 +139,10 @@ export function normalized(jobs, now = new Date()) {
       )
     )
       region = 'jakarta';
-    const k = JSON.stringify([company, identityPart(j.title), region]);
+    if (['bandung jawa barat', 'bandung west java', 'bandung bandung'].includes(region))
+      region = 'bandung';
+    const title = identityPart(j.title).replace(/\bprogramme\b/g, 'program');
+    const k = JSON.stringify([company, title, region]);
     // Separate same-employer requisitions can have identical display text.
     // Group cross-posts for display only, retaining every attributed URL.
     j.links = j.url ? [{ name: j.source, url: j.url }] : [];
@@ -164,6 +169,7 @@ export function normalized(jobs, now = new Date()) {
       continue;
     }
     if (j.actuarialCredential === true) old.actuarialCredential = true;
+    if (j.statusChecked === true) old.statusChecked = true;
     // On cross-posts, do not hide stricter experience indications.
     const experienceRank = ['title_only', 'early_career', 'graduate', 'one_year', 'two_years'];
     if (experienceRank.indexOf(j.experienceSignal) > experienceRank.indexOf(old.experienceSignal))
@@ -176,6 +182,11 @@ export function normalized(jobs, now = new Date()) {
   }
   return [...groups.values()];
 }
+// Keep historical evidence accessible under Semua without calling it closed.
+function recommended(job) {
+  return !job.closed && job.actuarialCredential !== true && job.statusChecked !== true;
+}
+
 export function filterJobs(
   jobs,
   {
@@ -192,6 +203,7 @@ export function filterJobs(
   const text = query.toLowerCase().trim();
   return jobs
     .filter((j) => {
+      if (scope === 'active' && !recommended(j)) return false;
       if (scope !== 'all' && j.closed !== (scope === 'closed')) return false;
       if (category && j.category !== category) return false;
       if (source && !sourcesOf(j).includes(source)) return false;
@@ -229,7 +241,7 @@ export function filterJobs(
 }
 export function metrics(jobs, now = new Date()) {
   const date = today(now),
-    active = jobs.filter((j) => !j.closed);
+    active = jobs.filter(recommended);
   return {
     active: active.length,
     recent: active.filter((j) => {

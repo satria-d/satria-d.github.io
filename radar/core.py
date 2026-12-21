@@ -225,7 +225,12 @@ def match(title, description, location):
     ):
         return None
     if re.search(
-        r"\b(?:software|developer|engineer|recruiter|human resources|salesforce|telecollector|collection agent|account executive|marketing|field collector|security guard|bancassurance specialist)\b",
+        r"\b(?:software|developer|engineer|recruiter|human resources|salesforce|telecollector|collection agent|account executive|marketing|field collector|security guard|bancassurance specialist|safety officer|real estate|clinic|barista|tax consultant|kitchen|chef|restaurant|store leader|shift leader|store operations|outlet|food beverage|retail store|store trainee)\b",
+        title,
+    ):
+        return None
+    if re.search(
+        r"\b(?:modern trade|merchandiser|quality assurance|mechanic|maintenance|surveyor|cashier|promotor|account payable|front end|back end|full stack|it audit|legal counsel|talent acquisition|audit manager|relationship officer sales)\b",
         title,
     ):
         return None
@@ -284,6 +289,15 @@ def match(title, description, location):
         r"\b(\d{1,2})\+?\s*(?:years?|tahun|yrs?)\s+(?:of )?(?:working )?(?:in|di bidang|di industri)\s+(?:banking|insurance|credit|finance|risk|actuarial|perbankan|asuransi|kredit)\b",
         description,
     )
+    exp += re.findall(
+        r"\b(?:minimum|at least|minimal|min\.?)\s*(\d+)\s*(?:\(\w+\)\s*)?(?:years?|tahun|yrs?|thn)\b",
+        description,
+    )
+    if re.search(
+        r"\b(?:pengalaman(?: kerja)? (?:lebih dari|di atas) 2 tahun|(?:more than|over) 2 years? (?:of )?(?:work |banking |professional |prior )?experience)\b",
+        description,
+    ):
+        return None
     if any(int(n) > 2 for n in exp):
         return None
     if NEGATIVE.search(description) and not any(int(n) > 0 for n in exp):
@@ -382,6 +396,7 @@ def match(title, description, location):
         "early_career": "Indikasi awal karier. Penerimaan lulusan baru belum terkonfirmasi.",
         "title_only": "Kandidat berdasarkan judul. Periksa syarat program dan pengalaman pada sumber.",
     }[signal]
+    score = min(100, score + {"graduate": 5, "title_only": -10}.get(signal, 0))
     return {
         "actuarialCredential": False,
         "category": category,
@@ -480,6 +495,7 @@ def merge(previous, updates, timestamp):
             and old.get("statusChecked") is True
             and not incoming.get("statusChecked")
         ):
+            old.pop("statusChecked", None)
             row.pop("statusChecked", None)
         # A refreshed portal timestamp must not make an existing posting look new.
         if (

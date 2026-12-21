@@ -203,7 +203,8 @@ def gather(
 ):
     at = at or now()
     lever = [(company + " · Karier", (slug, company)) for slug, company in LEVER]
-    tasks = [(name, None) for name in REMOTE]
+    # Start the long queues early. Every queue has its own host and rate limit.
+    tasks = [(name, None) for name in reversed(REMOTE)]
     if alert_credentials:
         tasks.append((alerts.NAME, None))
     if jooble_key:

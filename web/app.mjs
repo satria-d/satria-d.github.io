@@ -424,7 +424,10 @@ function setup() {
             ' posisi berbeda berdasarkan perusahaan, jabatan, dan lokasi. Posisi dengan beberapa ID tetap dapat dilihat.',
         ),
       );
-    if (Number.isSafeInteger(c.graduateSignals) && c.graduateSignals >= 0 && c.graduateSignals <= c.activeUrls)
+    const graduates = c.uniqueExperience?.graduate;
+    if (Number.isSafeInteger(graduates) && graduates >= 0 && graduates <= c.estimatedUnique)
+      panel.append(el('small', graduates + ' estimasi posisi berbeda menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
+    else if (Number.isSafeInteger(c.graduateSignals) && c.graduateSignals >= 0 && c.graduateSignals <= c.activeUrls)
       panel.append(el('small', c.graduateSignals + ' tautan detail menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
     if (breakdown(c.categories))
       panel.append(
@@ -829,6 +832,8 @@ export function card(j) {
   }
   if (sourcesOf(j).includes('Jobs Every Hour'))
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
+  if (j.statusChecked === true && !j.closed)
+    article.append(el('small', 'Tidak lagi sesuai kriteria', 'verification'));
   if (j.actuarialCredential === true)
     article.append(
       el(

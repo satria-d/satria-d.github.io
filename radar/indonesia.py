@@ -40,6 +40,16 @@ QUERIES = (
     "investment banking",
     "banking operations",
     "actuary",
+    "banking",
+    "teller",
+    "trade finance",
+    "credit operations",
+    "bank operations",
+    "risk management",
+    "ODP",
+    "analis kredit",
+    "data analyst bank",
+    "actuarial pricing",
 )
 INVALID = (KeyError, TypeError, ValueError, AttributeError, IndexError)
 
@@ -87,7 +97,7 @@ def rank(title, company):
     if PROGRAM.search(title) or category in ("Underwriting", "Asuransi"):
         return 1
     if category or re.search(
-        r"\b(?:banking|financial analyst|analyst data|data analyst|business intelligence)\b",
+        r"\b(?:banking|teller|credit operations?|loan operations?|financial analyst|analyst data|data analyst|business intelligence)\b",
         title,
     ):
         return 2
@@ -102,10 +112,16 @@ def detail(name, row, data):
             raise ValueError
         if not data["masih_dibuka"]:
             return
-        qualifications = data["kualifikasi"]
+        qualifications = data.get("kualifikasi", [])
         if not isinstance(qualifications, list):
             raise ValueError
         desc = " ".join([field(data["deskripsi"]), *map(field, qualifications)])
+        if not qualifications and not re.search(
+            r"pengalaman|experience|graduate|lulusan|syarat|qualification|requirements",
+            desc,
+            re.I,
+        ):
+            return
         raw = data.get("diposting")
     else:
         if data["status"] != "open":
@@ -143,7 +159,7 @@ def search(name):
     found = []
     try:
         client = Client(4)
-        client.end = time.monotonic() + 195
+        client.end = time.monotonic() + (365 if name == LOKR else 230)
         api = Published(client, ENDPOINTS[name])
         for query in QUERIES:
             try:
@@ -165,7 +181,8 @@ def search(name):
                 except INVALID:
                     problem = FetchError("parse_error")
         # Keep the first page of each query represented, even on broad searches.
-        for _, _, row in sorted(candidates.values(), key=lambda item: item[:2])[:28]:
+        limit = 55 if name == LOKR else 24
+        for _, _, row in sorted(candidates.values(), key=lambda item: item[:2])[:limit]:
             checked += 1
             try:
                 if name == LOKR:

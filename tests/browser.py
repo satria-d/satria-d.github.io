@@ -59,7 +59,7 @@ def check(page, server):
           const jobs=Array.from({length:240},(_,i)=>({company:'Company '+i,title:'Analyst '+i,
             location:'Bandung',match:85,source:'Example',category:'Data & BI',url:'https://example.org/'+i,
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
-          jobs[0].actuarialCredential=true;
+          jobs.push({...jobs[0],title:'Actuarial Fellow',url:'https://example.org/fellow',actuarialCredential:true});
           jobs[1].experienceSignal='graduate';
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
           if(mode==='empty')jobs.length=0;
@@ -148,7 +148,7 @@ def check(page, server):
     refresh()
     assert server.validations == validated + 1
     fits()
-    assert "tingkat Fellow" in page.locator("#feed-page").inner_text()
+    assert "tingkat Fellow" not in page.locator("#feed-page").inner_text()
     assert "menerima fresh graduate" in page.locator("#feed-page").inner_text()
     page.locator("#more").click()
     assert page.locator(".job-card").count() == 48
