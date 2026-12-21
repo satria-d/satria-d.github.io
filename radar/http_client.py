@@ -11,7 +11,11 @@ import requests
 from protego import Protego
 
 AGENT = "RadarKarier"
-PUBLIC_SEARCH = {"jobseveryhour.com","api.fungsi.id"}
+PUBLIC_SEARCH = {
+    "jobseveryhour.com":{"search_jobs","get_job"},
+    "api.fungsi.id":{"search_jobs","get_job"},
+    "lokr.id":{"cari_lowongan","detail_lowongan"},
+}
 MAX_BYTES = 6_000_000
 
 
@@ -132,7 +136,7 @@ class Client:
                     in {"initialize", "notifications/initialized", "tools/list"}
                     or payload.get("method") == "tools/call"
                     and isinstance(payload.get("params"), dict)
-                    and payload["params"].get("name") in {"search_jobs", "get_job"}
+                    and payload["params"].get("name") in PUBLIC_SEARCH[self.host]
                 )
             )
             or self.robots is None

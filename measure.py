@@ -16,18 +16,32 @@ def read(tool,**arguments):
     text=result["content"][0]["text"]
     try:return json.loads(text)
     except ValueError:
-        print('SAMPLE text shape', len(text),len(re.findall('https://fungsi.id/',text)),len(text.splitlines()))
-        return {}
+        print("SAMPLE text",len(text),len(text.splitlines()),len(re.findall("https://lokr.id/job-opening/",text)),[w for w in ("judul","posisi","perusahaan","lokasi","tanggal","diposting","link","syarat","persyaratan","deskripsi","https://","jakarta","fresh graduate") if w in text.lower()])
+        return re.findall("https://lokr.id/job-opening/([a-zA-Z0-9-]+)",text)
 try:
-    client=Published(Client(3),"https://api.fungsi.id/mcp")
-    seen=False
-    for q in ("actuarial","aktuaris","actuary","underwriting","insurance","management trainee","officer development","credit analyst","treasury","banking"):
-        result=read("search_jobs",query=q)
-        rows=next((v for v in result.values() if isinstance(v,list)),[]) if isinstance(result,dict) else result
-        print("SAMPLE",q,len(rows),str(shape(result))[:530] if not seen else "")
-        if not seen and rows and re.fullmatch(r"[\w-]{1,220}",rows[0].get("slug","")):
-            detail=read("get_job",slug=rows[0]["slug"])
+    client=Published(Client(4),"https://lokr.id/mcp")
+    tools={t["name"]:t["inputSchema"]["properties"] for t in client.request("tools/list",{})["tools"] if t["name"] in ("cari_lowongan","detail_lowongan")}
+    print("SAMPLE params",{k:list(v.keys()) for k,v in tools.items()})
+    key=next(k for k in tools["cari_lowongan"] if k in ("q","query","posisi","kata_kunci","pencarian","keyword"))
+    results=read("cari_lowongan",**{key:"actuarial"})
+    print("SAMPLE search",str(shape(results))[:1000])
+    if isinstance(results,dict):results=next((v for v in results.values() if isinstance(v,list)),[])
+    if results:
+        slug=results[0] if isinstance(results[0],str) else next((v.split("/job-opening/")[-1] for k,v in results[0].items() if isinstance(v,str) and (k=="slug" or v.startswith("https://lokr.id/job-opening/"))),"")
+        arg=next(k for k in tools["detail_lowongan"] if k in ("slug","url","link","lowongan","slug_or_url","slug_atau_url"))
+        if re.fullmatch("[a-z0-9-]{1,260}",slug):
+            detail=read("detail_lowongan",**{arg:slug if "slug" in arg else "https://lokr.id/job-opening/"+slug})
             print("SAMPLE detail",str(shape(detail))[:1000])
-            seen=True
 except FetchError as err:print("SAMPLE",err.state,err.reason,err.code)
 except Exception as err:print("SAMPLE",type(err).__name__)
+try:
+    client=Published(Client(3),"https://api.fungsi.id/mcp")
+    rows=read("search_jobs",query="risk analyst")["jobs"]
+    if rows:
+        from radar.core import sourced_date
+        row=rows[0]
+        detail=read("get_job",slug=row["slug"])
+        for o in [row,detail]:
+            print("SAMPLE fungsi",len(rows),[s for s in ("active","open","published","available","live","closed") if o["status"]==s],o["url"]=="https://fungsi.id/"+o["slug"],bool(sourced_date(o.get("published"))))
+except FetchError as err:print("SAMPLE fungsi",err.state,err.reason,err.code)
+except Exception as err:print("SAMPLE fungsi",type(err).__name__)
