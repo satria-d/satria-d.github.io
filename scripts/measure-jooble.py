@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from radar import jooble
-from radar.core import merge, now
+from radar.core import merge, now, url_of
 from sync_jobs import collect_one, coverage
 
 
@@ -23,7 +23,12 @@ def main():
     counts = coverage(rows, [status], [])
     merged = merge([], rows, now())
     repeat = merge(merged, rows, now())
-    if len(repeat) != len(merged) or any(
+    identities = [url_of(row) for row in rows]
+    if not (
+        len(set(identities)) == len(rows)
+        and identities == [url_of(row) for row in merged]
+        and identities == [url_of(row) for row in repeat]
+    ) or any(
         row.get("source") != jooble.NAME or row.get("verification") != "snippet"
         for row in rows
     ):

@@ -218,10 +218,15 @@ def match(title, description, location):
         or INSURANCE.search(title)
     ) and FELLOW.search(description):
         return None
+    # Portal tags like "Min. Fresh Grad" can precede a student-only requirement.
     if re.search(
-        r"\b(?:must (?:be (?:an? )?)?(?:currently enrolled|active student)|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
+        r"\b(?:currently enrolled in|must (?:be (?:an? )?)?(?:currently enrolled|active student)|min(?:imum)?\.? university student|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
         description,
-    ) and not re.search(r"fresh[ -]*grad|recent graduate|lulusan baru", description):
+    ) and not re.search(
+        r"\b(?:or|atau|and|dan|maupun) (?:an? )?(?:fresh[ -]*grad|recent graduate|lulusan baru)"
+        r"|\b(?:fresh[ -]*grad\w*|recent graduates?|lulusan baru) (?:or|atau|are welcome|welcome|dipersilakan)\b",
+        description,
+    ):
         return None
     if re.search(
         r"\b(?:us|uk|eu|canada|australia|india)[ -]only\b|must (?:reside|be (?:based|located)) in (?:the )?(?:us|united states|uk|canada|india|europe|australia)\b",

@@ -534,6 +534,15 @@ function setup() {
               breakdown(s.categories),
           ),
         );
+      if (!s.cooldown && s.source === 'Jooble Indonesia') {
+        const metrics = [
+          [s.apiRequests, 'permintaan API'],
+          [s.invalidRows, 'iklan dilewati'],
+          [s.repeatedIds, 'ID berulang'],
+        ].filter(([n]) => Number.isSafeInteger(n) && n >= 0);
+        if (metrics.length)
+          info.append(el('small', metrics.map(([n, label]) => n + ' ' + label).join(' · ')));
+      }
       if (!s.cooldown && s.source === 'Notifikasi lowongan') {
         for (const platform of ['JobStreet', 'LinkedIn']) {
           const count = s.alertLinks?.[platform];
@@ -826,6 +835,14 @@ export function card(j) {
         'verification',
       ),
     );
+  if (j.source === 'Jooble Indonesia') {
+    const metadata = [];
+    if (typeof j.publisher === 'string' && /^[a-zA-Z0-9.-]{2,100}$/.test(j.publisher))
+      metadata.push('Penerbit ' + j.publisher);
+    if (typeof j.updatedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.updatedOn))
+      metadata.push('Diperbarui penyedia ' + date(j.updatedOn));
+    if (metadata.length) article.append(el('small', metadata.join(' · '), 'verification'));
+  }
   if (['LinkedIn', 'JobStreet'].includes(j.via))
     article.append(el('small', 'Notifikasi dari ' + j.via, 'verification'));
   if (sourcesOf(j).includes('YubHub')) {

@@ -16,7 +16,7 @@ Old private project `satria-d/radar-karier` remains private and retains its exis
 
 ## Source integrity
 
-The scheduled collector supports eight public HTML boards within the owner-confirmed scope, seven Lever employers, Jobicy, two RSS feeds, YubHub, Jobs Every Hour, Lokr and Fungsi.id. Source rules and actual results vary. Himalayas contributes aggregate signals only. Jooble Indonesia and dedicated job alerts stay inactive without credentials. See [results, access and setup](docs/graduate.md) and the [earlier source matrix](docs/automation.md). No manual search is required to operate the collector.
+The scheduled collector supports eight public HTML boards within the owner-confirmed scope, seven Lever employers, Jobicy, two RSS feeds, YubHub, Jobs Every Hour, Lokr and Fungsi.id. Source rules and actual results vary. Himalayas contributes aggregate signals only. [Jooble Indonesia](docs/jooble.md) passed a limited live validation on the development branch. Jooble and dedicated alerts are skipped when their respective credentials are absent. See [results, access and setup](docs/graduate.md) and the [earlier source matrix](docs/automation.md). No manual search is required to operate the collector.
 
 Robots rules and access denials stop collection. The dashboard retains history and marks unconfirmed sources. A failed request or missing result cannot close a vacancy. Only confirmed status or an explicit source deadline can archive a listing. Legacy encrypted snapshots can still display old source settings until a successful sync with the new code.
 

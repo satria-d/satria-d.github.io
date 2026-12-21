@@ -2,6 +2,8 @@
 
 21 Desember 2026 WIB · [PR #1](https://github.com/satria-d/satria-d.github.io/pull/1) · **Tahan rilis**
 
+[Validasi lanjutan Jooble dengan API asli](jooble.md) dilakukan terpisah sesudah pengukuran ini.
+
 ## Pengukuran publik
 
 - [Acuan 16 Desember](https://github.com/satria-d/satria-d.github.io/actions/runs/49742549113) menghasilkan 49 grup dari 50 tautan. Satu posisi aktuaria masih mensyaratkan Fellow.
@@ -60,8 +62,8 @@ Dua konektor baru tidak membutuhkan kredensial. Hanya pencarian dan pemeriksaan 
 
 ### Pengaturan satu kali setelah persetujuan
 
-- [Jooble Indonesia](https://id.jooble.org/api/about) memerlukan kunci regional. Simpan hanya sebagai Actions secret `JOOBLE_ID_KEY` di repositori atau environment github-pages. Alur terjadwal membaca kunci saat sinkronisasi di main. Tanpa kunci, Jooble dilewati. Delapan kueri per enam jam, maksimal tiga percobaan per kueri. Gunakan kunci khusus dan periksa kuota sebelum menjalankan ulang proses terputus.
-- Bila izin mencakup pemrosesan notifikasi, aktifkan notifikasi harian langsung ke Gmail khusus, gunakan label RadarKarier dan ikuti [langkah konfigurasi](finance.md#aktivasi-satu-kali-setelah-persetujuan-rilis). Gunakan `RADAR_ALERT_USER` dan `RADAR_ALERT_APP_PASSWORD`. Akses sandi aplikasi lebih luas daripada label. Jangan gunakan kotak pribadi. Pemeriksaan pengirim, DMARC dan tujuan tautan tetap wajib. Teks polos harus memiliki kolom berlabel dan URL langsung. Pesan ambigu dilewati. Pengujian email dan Jooble hanya dengan contoh sintetis.
+- [Jooble Indonesia](https://id.jooble.org/api/about) memerlukan kunci regional. Simpan hanya sebagai Actions secret `JOOBLE_ID_KEY` di repositori atau environment github-pages. Alur terjadwal membaca kunci saat sinkronisasi di main. Tanpa kunci, Jooble dilewati. Delapan kueri per enam jam, maksimal dua percobaan per kueri. Gunakan kunci khusus dan periksa kuota sebelum menjalankan ulang proses terputus.
+- Bila izin mencakup pemrosesan notifikasi, aktifkan notifikasi harian langsung ke Gmail khusus, gunakan label RadarKarier dan ikuti [langkah konfigurasi](finance.md#aktivasi-satu-kali-setelah-persetujuan-rilis). Gunakan `RADAR_ALERT_USER` dan `RADAR_ALERT_APP_PASSWORD`. Akses sandi aplikasi lebih luas daripada label. Jangan gunakan kotak pribadi. Pemeriksaan pengirim, DMARC dan tujuan tautan tetap wajib. Teks polos harus memiliki kolom berlabel dan URL langsung. Pesan ambigu dilewati. Pengujian email menggunakan contoh sintetis.
 - Jangan menaruh nilai rahasia di PR, chat atau log. Tidak ada perubahan pada kredensial. Pengujian PR tidak mengakses rahasia sinkronisasi.
 
 ## Perubahan dan verifikasi

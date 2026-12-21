@@ -63,3 +63,12 @@ test('Experience indicators distinguish graduate acceptance and experience requi
   assert.doesNotMatch(card({...astra,experienceSignal:'two_years'}).textContent,/Iklan menyebut menerima fresh graduate/);
   assert.doesNotMatch(card({...astra,experienceSignal:'graduate',actuarialCredential:true}).textContent,/Iklan menyebut menerima fresh graduate/);
 });
+
+test('Jooble credits publishers without treating an update as a posting date', () => {
+  const job = {...astra, source:'Jooble Indonesia', postedAt:null, verification:'snippet',
+    publisher:'jobs.example', updatedOn:'2025-10-02'};
+  const node = card(job);
+  assert.match(node.textContent,/Penerbit jobs.example · Diperbarui penyedia .*2025/);
+  assert.equal(node.querySelector('.date-detail'),null);
+  assert.doesNotMatch(card({...job,publisher:'<img src=x>',updatedOn:{}}).textContent,/Penerbit|Diperbarui penyedia/);
+});
