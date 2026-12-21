@@ -1,6 +1,6 @@
 # Radar Karier · GitHub Pages
 
-Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [current coverage, setup and rollback](docs/graduate.md) and the [initial audit](docs/stability.md). No GPT, OpenAI service, or AI API is used.
+Public web shell, encrypted career data. GitHub Actions requests a Python sync every six hours. Actual start times vary. See [current coverage, setup and rollback](docs/discovery.md) and the [initial audit](docs/stability.md). No GPT, OpenAI service, or AI API is used.
 
 ## First setup
 
@@ -16,7 +16,7 @@ Old private project `satria-d/radar-karier` remains private and retains its exis
 
 ## Source integrity
 
-The scheduled collector supports eight public HTML boards within the owner-confirmed scope, seven Lever employers, Jobicy, two RSS feeds, YubHub, Jobs Every Hour, Lokr and Fungsi.id. Source rules and actual results vary. Himalayas contributes aggregate signals only. [Jooble Indonesia](docs/jooble.md) passed a limited live validation on the development branch. Jooble and dedicated alerts are skipped when their respective credentials are absent. See [results, access and setup](docs/graduate.md) and the [earlier source matrix](docs/automation.md). No manual search is required to operate the collector.
+The scheduled collector supports public HTML boards, Bank Mandiri, EY, Zurich, Deloitte and StraitsX, seven Lever employers, Jobicy, two RSS feeds, YubHub, Jobs Every Hour, Lokr and Fungsi.id. Source rules and actual results vary. Himalayas contributes aggregate signals only. [Jooble Indonesia](docs/jooble.md) passed a limited live validation on the development branch. Jooble and read-only OAuth alerts for a dedicated mailbox are skipped when their respective credentials are absent. See [results, access and setup](docs/graduate.md) and the [earlier source matrix](docs/automation.md). No manual search is required to operate the collector.
 
 Robots rules and access denials stop collection. The dashboard retains history and marks unconfirmed sources. A failed request or missing result cannot close a vacancy. Only confirmed status or an explicit source deadline can archive a listing. Legacy encrypted snapshots can still display old source settings until a successful sync with the new code.
 

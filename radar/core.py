@@ -121,14 +121,14 @@ DURATION = re.compile(
     r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
 )
 GRADUATE = re.compile(
-    r"\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|programme?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:programme?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate programmes?|future talent|the complete banker)\b"
+    r"\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
 )
 ADVISORY = re.compile(
     r"\b(?:(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
 )
 PROGRAM = re.compile(
     GRADUATE.pattern
-    + r"|\b(?:odp|bflp|mdp|mt(?! haryono\b)|gdp|management development programme?|management trainees?|officer development programme?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? programme?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders?(?: programme?| batch)|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
+    + r"|\b(?:odp|bflp|mdp|mt(?! haryono\b)|gdp|management development program(?:me)?|management trainees?|officer development program(?:me)?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? program(?:me)?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders?(?: program(?:me)?| batch)|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
 )
 INSURANCE = re.compile(
     r"\b(?:insurance|reinsurance|asuransi|reasuransi|aktuar\w*|actuar\w*|mortality|policyholders?|premiums?|premi|ifrs ?17|psak ?117)\b"
@@ -283,6 +283,13 @@ def match(title, description, location):
             description,
         )
     )
+    # A cap after "experience" still limits the maximum, even if a modifier
+    # such as "working" comes between "maximum" and "experience".
+    description = re.sub(
+        r"\b(?:maximum|maximal|maksimal) (?:working |work )?experience (?:of )?([012]) years?\b",
+        r"up to \1 years of experience",
+        description,
+    )
     duration = description
     description = re.sub(
         r"\b(?:up to|max(?:imum|imal)?\.?|maks(?:imal)?\.?|paling lama|at most)\s*\d+\s*(?:years?|tahun|yrs?|thn)\b",
@@ -335,6 +342,11 @@ def match(title, description, location):
         description,
     ):
         exp.append(str((int(amount[0] or amount[1]) + 11) // 12))
+    if re.search(
+        r"\bat least (?:an? )?(?:undergraduate )?student (?:on|in) (?:their |the )?(?:last|final) semester\b",
+        description,
+    ) and not re.search(r"(?:or|atau) (?:a )?(?:recent|fresh) grad", description):
+        return None
     if re.search(
         r"\b(?:must be|looking for|seeking) (?:an? )?(?:active |current )?(?:undergraduate |university )?student\b",
         description,
@@ -420,7 +432,8 @@ def match(title, description, location):
             description,
         )
         or re.search(
-            r"\b(?:final.year students?|mahasiswa tingkat akhir) (?:or|atau) (?:fresh[ -]*grad(?:uate)?s?|lulusan baru)\b",
+            r"\b(?:final.year (?:undergraduate )?students?|final semester|mahasiswa tingkat akhir) (?:\([^)]{1,65}\) )?(?:or|atau) (?:fresh[ -]*grad(?:uate)?s?|recent graduates?|lulusan baru)\b"
+            r"|\b(?:usia maksimal untuk lulusan baru|you are a fresh graduate|fresh graduate minimum bachelor|welcome for fresh graduate|fresh graduates? from any major|newly graduates? to join)\b",
             description,
         )
     ) and not NEGATIVE.search(description)
@@ -611,7 +624,14 @@ def key(job):
 
     company = normalized("company")
     company = re.sub(r"^pt |(?: (?:persero|tbk|limited|ltd))+$", "", company) or company
-    city = re.sub(r"^kota | indonesia$", "", normalized("location"))
+    location = normalized("location")
+    if location == "indonesia kota tidak disebut":
+        location = "indonesia"
+    if company == "straitsx fazz group":
+        company = "straitsx"
+    city = re.sub(
+        r"^(?:location|lokasi) | (?:indonesia|id)$", "", location
+    ).removeprefix("kota ")
     if re.fullmatch(
         r"(?:(?:dki|south|north|central|west|east) )?jakarta(?: (?:pusat|selatan|timur|barat|utara))?(?: dki jakarta| jakarta)?",
         city,

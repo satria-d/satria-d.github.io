@@ -679,16 +679,19 @@ function renderCategories() {
 }
 for (const id of ['search', 'age', 'source', 'sort', 'location', 'experience'])
   $(id).addEventListener('input', () => {
+    if ($('sort').value === 'shortlist') scope = 'active';
     limit = 24;
     render();
   });
 for (const value of ['active', 'closed', 'all'])
   $('scope-' + value).addEventListener('click', () => {
     scope = value;
+    if (scope !== "active" && $("sort").value === "shortlist") $("sort").value = "fit";
     limit = 24;
     render();
   });
 function reset() {
+  $('sort').value = 'fit';
   selectedCategory = '';
   for (const id of ['search', 'age', 'source', 'location', 'experience']) $(id).value = '';
   limit = 24;
@@ -948,7 +951,9 @@ function render() {
     sort: $('sort').value,
   };
   const out = filterJobs(jobs, filters);
-  $('count').textContent = out.length + ' lowongan ditemukan';
+  $('count').textContent = filters.sort === 'shortlist'
+    ? out.length + ' pilihan · detail diperiksa 7 hari terakhir'
+    : out.length + ' lowongan ditemukan';
   for (const value of ['active', 'closed', 'all']) {
     const b = $('scope-' + value);
     b.classList.toggle('chosen', scope === value);
@@ -956,6 +961,7 @@ function render() {
   }
   $('clear-search').hidden = !filters.query;
   $('reset').hidden = !(
+    filters.sort !== "fit" ||
     filters.query ||
     filters.category ||
     filters.source ||
@@ -963,6 +969,7 @@ function render() {
     filters.experience ||
     filters.age
   );
+  if (filters.sort === 'shortlist') limit = 30;
   $('jobs').replaceChildren(...out.slice(0, limit).map(card));
   $('empty').hidden = out.length > 0;
   $('more').hidden = out.length <= limit;

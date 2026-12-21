@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 
 from radar.collect import health
 from radar.core import clean, eligible_location, match
-from radar.http_client import FetchError, origin
+from radar.http_client import FetchError, origin, retry_after
 
 NAME = "Notifikasi lowongan"
 MAX_BYTES = 384_000
@@ -204,15 +204,27 @@ def request_json(url, *, form=None, token=None, params=None):
     try:
         request = requests.post if form else requests.get
         with request(
-            url, data=form, params=params,
+            url,
+            data=form,
+            params=params,
             headers={"Authorization": "Bearer " + token} if token else {},
-            allow_redirects=False, timeout=(4, 8), stream=True,
+            allow_redirects=False,
+            timeout=(4, 8),
+            stream=True,
         ) as response:
             code = response.status_code
             if code != 200:
-                from radar.http_client import retry_after
-                status = {400: "configuration", 401: "configuration", 403: "blocked", 429: "rate_limited"}
-                raise FetchError(status.get(code, "unavailable"), code, retry_after(response.headers.get("Retry-After")))
+                status = {
+                    400: "configuration",
+                    401: "configuration",
+                    403: "blocked",
+                    429: "rate_limited",
+                }
+                raise FetchError(
+                    status.get(code, "unavailable"),
+                    code,
+                    retry_after(response.headers.get("Retry-After")),
+                )
             buf = bytearray()
             for chunk in response.iter_content(16384):
                 if len(buf) + len(chunk) > MAX_BYTES * 2:
@@ -231,29 +243,53 @@ def request_json(url, *, form=None, token=None, params=None):
 
 
 def search(credentials):
-    if len(credentials) != 4 or not all(isinstance(x, str) and x.strip() for x in credentials):
+    if len(credentials) != 4 or not all(
+        isinstance(x, str) and x.strip() for x in credentials
+    ):
         raise FetchError("configuration")
     user, client, secret, refresh = credentials
     if not re.fullmatch(r"[\w.+-]+@gmail\.com", user, re.I):
         raise FetchError("configuration")
-    grant = request_json(TOKEN, form={
-        "grant_type": "refresh_token", "client_id": client, "client_secret": secret,
-        "refresh_token": refresh,
-    })
+    grant = request_json(
+        TOKEN,
+        form={
+            "grant_type": "refresh_token",
+            "client_id": client,
+            "client_secret": secret,
+            "refresh_token": refresh,
+        },
+    )
     token = grant.get("access_token")
-    if (grant.get("scope") != READ_ONLY or not isinstance(token, str) or not token
-        or grant.get("token_type") != "Bearer"):
+    if (
+        grant.get("scope") != READ_ONLY
+        or not isinstance(token, str)
+        or not token
+        or grant.get("token_type") != "Bearer"
+    ):
         raise FetchError("configuration")
     if request_json(GMAIL + "profile", token=token).get("emailAddress") != user:
         raise FetchError("configuration")
     labels = request_json(GMAIL + "labels", token=token).get("labels")
-    allowed = [x.get("id") for x in labels if isinstance(x,dict) and x.get("name") == "RadarKarier"] if isinstance(labels,list) else []
-    if len(allowed) != 1 or not isinstance(allowed[0],str) or not allowed[0]:
+    allowed = (
+        [
+            x.get("id")
+            for x in labels
+            if isinstance(x, dict) and x.get("name") == "RadarKarier"
+        ]
+        if isinstance(labels, list)
+        else []
+    )
+    if len(allowed) != 1 or not isinstance(allowed[0], str) or not allowed[0]:
         raise FetchError("configuration")
-    data = request_json(GMAIL + "messages", token=token, params={
-        "labelIds": allowed[0], "maxResults": 12,
-        "q": f"newer_than:2d smaller:{MAX_BYTES} {{from:linkedin.com from:jobstreet.com from:seek.com.au}}",
-    })
+    data = request_json(
+        GMAIL + "messages",
+        token=token,
+        params={
+            "labelIds": allowed[0],
+            "maxResults": 12,
+            "q": f"newer_than:2d smaller:{MAX_BYTES} {{from:linkedin.com from:jobstreet.com from:seek.com.au}}",
+        },
+    )
     messages = data.get("messages", [] if data.get("resultSizeEstimate") == 0 else None)
     if not isinstance(messages, list):
         raise FetchError("parse_error")
@@ -265,22 +301,37 @@ def search(credentials):
             ident = item["id"]
             if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", ident):
                 raise ValueError
-            message = request_json(GMAIL+"messages/"+ident, token=token, params={"format":"raw"})
-            if message["id"] != ident or not isinstance(message["labelIds"],list) or allowed[0] not in message["labelIds"]:
+            message = request_json(
+                GMAIL + "messages/" + ident, token=token, params={"format": "raw"}
+            )
+            if (
+                message["id"] != ident
+                or not isinstance(message["labelIds"], list)
+                or allowed[0] not in message["labelIds"]
+            ):
                 raise ValueError
             raw = message["raw"]
-            payload = base64.b64decode(raw + "=" * (-len(raw)%4), altchars=b"-_", validate=True)
+            payload = base64.b64decode(
+                raw + "=" * (-len(raw) % 4), altchars=b"-_", validate=True
+            )
             if len(payload) > MAX_BYTES:
                 raise ValueError
             checked += 1
             jobs, recognized = parse(payload)
             if not recognized:
                 problem = FetchError("parse_error")
-            rows.update({j["url"]:j for j in jobs})
+            rows.update({j["url"]: j for j in jobs})
         except FetchError as issue:
             problem = issue
             break
-        except (ValueError, KeyError, LookupError, AttributeError, TypeError, RecursionError):
+        except (
+            ValueError,
+            KeyError,
+            LookupError,
+            AttributeError,
+            TypeError,
+            RecursionError,
+        ):
             problem = FetchError("parse_error")
     counts = {name: sum(j["via"] == name for j in rows.values()) for name in LINKS}
     return list(rows.values()), {**health(checked, problem), "alertLinks": counts}

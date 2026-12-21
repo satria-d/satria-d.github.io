@@ -63,7 +63,11 @@ def balanced(candidates, labels):
             labels.get(url, "") + " " + re.sub(r"[-_/]+", " ", urlsplit(url).path)
         ).lower()
         group = (
-            "Graduate Programs" if GRADUATE.search(hint) else "MT / ODP" if PROGRAM.search(hint) else finance_category(hint) or "other"
+            "Graduate Programs"
+            if GRADUATE.search(hint)
+            else "MT / ODP"
+            if PROGRAM.search(hint)
+            else finance_category(hint) or "other"
         )
         if rank == 3 or (group == "other" and rank > 1):
             tail.append(url)
@@ -135,6 +139,7 @@ def bca(soup):
     start = body.find(clean(title.get_text(" ", strip=True)))
     if start < 0:
         return
+    fresh = "fresh graduate" in body[max(0, start - 80) : start].lower()
     body = body[start:].split("Karir Lainnya")[0]
     sections = re.split(
         r"(Tentang Pekerjaan|Persyaratan|Tahapan Seleksi|Lokasi Tes|Lokasi Penempatan|Informasi Tambahan)",
@@ -150,7 +155,11 @@ def bca(soup):
     if not location or location.lower() == "sesuai lokasi tes":
         location = "Indonesia · sesuai penempatan BCA"
     desc = (
-        ("Fresh graduate. " if "fresh graduate" in sections[0].lower() else "")
+        (
+            "Terbuka bagi lulusan baru. "
+            if fresh or "fresh graduate" in sections[0].lower()
+            else ""
+        )
         + "Persyaratan: "
         + fields["persyaratan"]
         + " Tentang pekerjaan: "
@@ -204,39 +213,68 @@ def danamon(soup):
         if found:
             location = found[1]
     if location:
-        return "Bank Danamon", location, clean(detail.get_text(" ", strip=True)), {}
+        location = re.sub(r"^(?:Location|Lokasi)\s*:\s*", "", location, flags=re.I)
+        return (
+            "Bank Danamon",
+            location,
+            clean(detail.get_text(" ", strip=True)),
+            career_date(soup),
+        )
 
 
 def career_priority(label):
     title = clean(re.sub(r"[-–—/&]+", " ", label)).lower()
-    if SENIOR.search(title) or re.search(r"\b(?:tax|experienced|medical|doctor|erp|sap|technical consultant)\b", title):
+    if SENIOR.search(title) or re.search(
+        r"\b(?:tax|experienced|medical|doctor|erp|sap|technical consultant)\b", title
+    ):
         return None
     if PROGRAM.search(title) or finance_category(title):
         return -1
-    if ADVISORY.search(title) or re.search(r"\b(?:data analytics|data analyst|business intelligence|business analyst|analyst|reporting|junior consultant)\b", title):
+    if ADVISORY.search(title) or re.search(
+        r"\b(?:data analytics|data analyst|business intelligence|business analyst|analyst|reporting|junior consultant)\b",
+        title,
+    ):
         return 1
 
 
 def public_career(name, soup):
     # SuccessFactors renders the job independently from suggested jobs and navigation.
     desc = soup.select_one('[itemprop="description"],.jobdescription')
-    city = soup.select_one('[data-careersite-propertyid="city"],[itemprop="addressLocality"],.jobGeoLocation,.jobLocation')
+    city = soup.select_one(
+        '[data-careersite-propertyid="city"],[itemprop="addressLocality"],.jobGeoLocation,.jobLocation'
+    )
     if not city:
-        city = soup.select_one('[itemprop="jobLocation"] [itemprop="streetAddress"],meta[itemprop="streetAddress"]')
+        city = soup.select_one(
+            '[itemprop="jobLocation"] [itemprop="streetAddress"],meta[itemprop="streetAddress"]'
+        )
     if not desc or not city or not soup.select_one('a.apply[href],a[href*="/apply/"]'):
         return
+    dates = career_date(soup)
+    if dates.get("postedAt", "") > today().isoformat():
+        return
+    return (
+        name,
+        clean(city.get("content") or city.get_text(" ", strip=True)),
+        clean(desc.get_text(" ", strip=True)),
+        dates,
+    )
+
+
+def career_date(soup):
     dates = {}
     stamp = soup.select_one('[data-careersite-propertyid="date"]')
     if stamp:
-        try:
-            day = datetime.strptime(clean(stamp.get_text()), "%b %d, %Y").date()
-        except ValueError:
-            day = None
-        if day and day > today():
-            return
-        if day:
-            dates["postedAt"] = day.isoformat()
-    return name, clean(city.get("content") or city.get_text(" ", strip=True)), clean(desc.get_text(" ", strip=True)), dates
+        for pattern in ("%b %d, %Y", "%d %b %Y", "%B %d, %Y", "%d %B %Y"):
+            try:
+                dates["postedAt"] = (
+                    datetime.strptime(clean(stamp.get_text()), pattern)
+                    .date()
+                    .isoformat()
+                )
+                break
+            except ValueError:
+                continue
+    return dates
 
 
 def employer_job(name, url, soup):
@@ -255,7 +293,12 @@ def employer_job(name, url, soup):
         return
     company, location, description, dates = result
     title = clean(soup.h1.get_text(" ", strip=True))
-    if not title or not description or not location:
+    if (
+        not title
+        or not description
+        or not location
+        or dates.get("postedAt", "") > today().isoformat()
+    ):
         return
     return dict(
         url=url,

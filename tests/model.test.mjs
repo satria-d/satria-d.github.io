@@ -303,3 +303,28 @@ test('Experience filters require a detail signal and exclude snippets in either 
     0,
   );
 });
+
+test('Archived programme labels, separate filters and ranking of verified openings', () => {
+  const rows = normalized(Array.from({length:36}, (_,i)=>({
+    company:'Firm '+i,title:i===0?'Banking Graduate Programme':'MDP',location:'Bandung',
+    category:'MT / ODP',url:'https://example.org/'+i,source:'Firm',match:90,
+    verification:i===1?'snippet':'verified',experienceSignal:i===0?'graduate':'one_year',
+    lastVerified:i===2?'2025-01-01':'2026-11-21',
+  })),now);
+  assert.equal(filterJobs(rows,{category:'Graduate Programs'},now).length,1);
+  assert.equal(filterJobs(rows,{category:'MT / ODP'},now).length,35);
+  const result=filterJobs(rows,{sort:'shortlist'},now);
+  assert.equal(result.length,30);
+  assert.equal(result[0].company,'Firm 0');
+  assert.ok(!result.some(j=>['Firm 1','Firm 2'].includes(j.company)));
+});
+
+test('Equivalent location suffix and StraitsX alias prefer a direct verified link without losing portal attribution',()=>{
+  const job={company:'StraitsX (Fazz group)',title:'Banking Operations Intern (Jakarta Selatan)',location:'Jakarta',verification:'verified',url:'https://example.org/post',source:'Lokr',experienceSignal:'two_years'};
+  const direct={...job,source:'StraitsX · Karier',company:'StraitsX',title:'Banking Operations Intern',location:'Jakarta, Jakarta, Indonesia',url:'https://example.org/original',experienceSignal:'graduate'};
+  const rows=normalized([job,direct],now);
+  assert.equal(rows.length,1);
+  assert.deepEqual(rows[0].links.map(x=>x.url),[direct.url,job.url]);
+  assert.equal(rows[0].experienceSignal,'two_years');
+  assert.equal(normalized([job,{...direct,title:'Banking Operations Intern (Treasury)'}],now).length,2);
+});

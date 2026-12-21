@@ -60,6 +60,10 @@ def check(page, server):
             location:'Bandung',match:85,source:'Example',category:'Data & BI',url:'https://example.org/'+i,
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
           jobs.push({...jobs[0],title:'Actuarial Fellow',url:'https://example.org/fellow',actuarialCredential:true});
+          jobs[0].category='Graduate Programs';
+          jobs[0].verification='verified';
+          jobs[0].postedAt=null;
+          jobs[0].lastVerified=new Date().toISOString();
           jobs[1].experienceSignal='graduate';
           jobs[2].experienceSignal='two_years';
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
@@ -151,6 +155,13 @@ def check(page, server):
     fits()
     assert "tingkat Fellow" not in page.locator("#feed-page").inner_text()
     assert "menerima fresh graduate" in page.locator("#feed-page").inner_text()
+    page.locator("#categories button", has_text="Graduate Programs").click()
+    assert page.locator(".job-card").count() == 1
+    fits()
+    page.locator("#reset").click()
+    page.locator("#sort").select_option("shortlist")
+    assert page.locator(".job-card").count() == 1
+    page.locator("#reset").click()
     page.locator("#experience").select_option("graduate")
     assert page.locator(".job-card").count() == 1
     page.locator("#experience").select_option("junior")

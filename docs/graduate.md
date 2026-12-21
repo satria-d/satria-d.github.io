@@ -63,7 +63,7 @@ Dua konektor baru tidak membutuhkan kredensial. Hanya pencarian dan pemeriksaan 
 ### Pengaturan satu kali setelah persetujuan
 
 - [Jooble Indonesia](https://id.jooble.org/api/about) memerlukan kunci regional. Simpan hanya sebagai Actions secret `JOOBLE_ID_KEY` di repositori atau environment github-pages. Alur terjadwal membaca kunci saat sinkronisasi di main. Tanpa kunci, Jooble dilewati. Delapan kueri per enam jam, maksimal dua percobaan per kueri. Gunakan kunci khusus dan periksa kuota sebelum menjalankan ulang proses terputus.
-- Bila izin mencakup pemrosesan notifikasi, aktifkan notifikasi harian langsung ke Gmail khusus, gunakan label RadarKarier dan ikuti [langkah konfigurasi](finance.md#aktivasi-satu-kali-setelah-persetujuan-rilis). Gunakan `RADAR_ALERT_USER` dan `RADAR_ALERT_APP_PASSWORD`. Akses sandi aplikasi lebih luas daripada label. Jangan gunakan kotak pribadi. Pemeriksaan pengirim, DMARC dan tujuan tautan tetap wajib. Teks polos harus memiliki kolom berlabel dan URL langsung. Pesan ambigu dilewati. Pengujian email menggunakan contoh sintetis.
+- Notifikasi resmi JobStreet dan LinkedIn bersifat opsional. Ikuti [pengaturan terbaru untuk kotak terpisah dan OAuth baca-saja](discovery.md#notifikasi-resmi-melalui-oauth-baca-saja).
 - Jangan menaruh nilai rahasia di PR, chat atau log. Tidak ada perubahan pada kredensial. Pengujian PR tidak mengakses rahasia sinkronisasi.
 
 ## Perubahan dan verifikasi

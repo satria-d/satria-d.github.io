@@ -28,12 +28,30 @@ LOKR = "Lokr"
 FUNGSI = "Fungsi.id"
 ENDPOINTS = {LOKR: "https://lokr.id/mcp", FUNGSI: "https://api.fungsi.id/mcp"}
 QUERIES = (
-    "actuarial", "graduate program", "credit analyst", "management trainee",
-    "underwriting", "bankers trainee", "officer development", "risk analyst",
-    "business intelligence", "data analyst", "finance analyst", "banking",
-    "actuary", "aktuaria", "insurance analyst", "corporate banking",
-    "credit risk", "treasury", "investment banking", "banking operations",
-    "graduate analyst", "management associate", "business analyst", "consulting",
+    "actuarial",
+    "graduate program",
+    "credit analyst",
+    "management trainee",
+    "underwriting",
+    "bankers trainee",
+    "officer development",
+    "risk analyst",
+    "business intelligence",
+    "data analyst",
+    "finance analyst",
+    "banking",
+    "actuary",
+    "aktuaria",
+    "insurance analyst",
+    "corporate banking",
+    "credit risk",
+    "treasury",
+    "investment banking",
+    "banking operations",
+    "graduate analyst",
+    "management associate",
+    "business analyst",
+    "consulting",
 )
 INVALID = (KeyError, TypeError, ValueError, AttributeError, IndexError)
 
@@ -68,7 +86,9 @@ def identity(name, row):
 
 
 def rank(title, company):
-    if excluded_employer(company):
+    if excluded_employer(company) or re.search(
+        r"\b(?:warehouse|fleet management associate|medical underwriter)\b", title, re.I
+    ):
         return None
     title = clean(re.sub(r"[-–—/&]+", " ", title.lower()))
     if SENIOR.search(title) or re.search(
@@ -82,9 +102,13 @@ def rank(title, company):
         return 0
     if PROGRAM.search(title) or category in ("Underwriting", "Asuransi"):
         return 1
-    if ADVISORY.search(title) or category or re.search(
-        r"\b(?:banking|teller|credit operations?|loan operations?|financial analyst|finance analyst|business analyst|analyst data|data analyst|business intelligence)\b",
-        title,
+    if (
+        ADVISORY.search(title)
+        or category
+        or re.search(
+            r"\b(?:banking|teller|credit operations?|loan operations?|financial analyst|finance analyst|business analyst|analyst data|data analyst|business intelligence)\b",
+            title,
+        )
     ):
         return 2
 
@@ -142,6 +166,7 @@ def search(name, rotation=0):
     problem = None
     candidates = {}
     checked = 0
+    completed = 0
     found = []
     try:
         client = Client(4)
@@ -155,33 +180,67 @@ def search(name, rotation=0):
             # Rotate sector and employer searches to reach beyond the first ten
             # national results. These terms discover new listings, never seed IDs.
             queries = [
-                "actuarial", "credit risk", "business intelligence", "management trainee",
-                "banking", "insurance", "finance analyst", "graduate program",
-                "BRI Finance", "SeaBank", "CIMB Niaga", "Mandiri Tunas Finance",
-                "WOM Finance", "MUFG", "BFI Finance", "Aon",
-                "Shopee", "data analyst intern", "consulting", "risk management",
-                "underwriting", "business analyst", "corporate banking", "officer development",
+                "actuarial",
+                "credit risk",
+                "business intelligence",
+                "management trainee",
+                "banking",
+                "insurance",
+                "finance analyst",
+                "graduate program",
+                "BRI Finance",
+                "SeaBank",
+                "CIMB Niaga",
+                "Mandiri Tunas Finance",
+                "WOM Finance",
+                "MUFG",
+                "BFI Finance",
+                "Aon",
+                "Shopee",
+                "data analyst intern",
+                "consulting",
+                "risk management",
+                "underwriting",
+                "business analyst",
+                "corporate banking",
+                "officer development",
             ]
         elif rotation % 2 and len(queries) == 24:
             queries[8:] = [
-                "actuarial pricing", "insurance", "analis kredit", "risk management",
-                "graduate trainee", "bank operations", "global market operations",
-                "trade finance", "data analyst", "business intelligence", "ODP",
-                "bank trainee", "financial analyst", "future leaders", "teller", "advisory",
+                "actuarial pricing",
+                "insurance",
+                "analis kredit",
+                "risk management",
+                "graduate trainee",
+                "bank operations",
+                "global market operations",
+                "trade finance",
+                "data analyst",
+                "business intelligence",
+                "ODP",
+                "bank trainee",
+                "financial analyst",
+                "future leaders",
+                "teller",
+                "advisory",
             ]
         for start in range(0, len(queries), 4):
-            for query in queries[start:start+4]:
+            for query in queries[start : start + 4]:
                 try:
                     if name == LOKR:
                         # A city filter is supported by Lokr but not by every provider.
                         args = {"kata_kunci": query}
-                        if query in ("management trainee","data analyst") and rotation % 4 in (1,2):
+                        if query in (
+                            "management trainee",
+                            "data analyst",
+                        ) and rotation % 4 in (1, 2):
                             args["kota"] = "Bandung"
                         rows = api.read("cari_lowongan", **args)["lowongan"]
                     else:
                         rows = api.read("search_jobs", query=query)["jobs"]
                     if not isinstance(rows, list):
                         raise ValueError
+                    completed += 1
                 except INVALID:
                     problem = FetchError("parse_error")
                     continue
@@ -195,8 +254,12 @@ def search(name, rotation=0):
                                 pending[url] = (priority, index, row)
                     except INVALID:
                         problem = FetchError("parse_error")
-            end = limit if start + 4 >= len(queries) else (start+4)*limit//len(queries)
-            for url in sorted(pending, key=lambda k: pending[k][:2])[:end-checked]:
+            end = (
+                limit
+                if start + 4 >= len(queries)
+                else (start + 4) * limit // len(queries)
+            )
+            for url in sorted(pending, key=lambda k: pending[k][:2])[: end - checked]:
                 _, _, row = pending.pop(url)
                 checked += 1
                 try:
@@ -219,4 +282,9 @@ def search(name, rotation=0):
         problem = err
     except INVALID:
         problem = FetchError("parse_error")
-    return found, {**health(checked, problem), "discovered": len(candidates)}
+    return found, {
+        **health(checked, problem),
+        "discovered": len(candidates),
+        "completedQueries": completed,
+        "rotation": rotation % 4,
+    }

@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from radar import alerts, jooble
+from radar import alerts, indonesia, jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
 from radar.core import excluded_employer, key, merge, now, today, url_of, valid_job
 from radar.feeds import LEVER, REMOTE, collect_remote
@@ -30,16 +30,25 @@ def collect_one(
             jobs, info = alerts.search(alert_credentials)
         elif name == jooble.NAME:
             last = prior.get("rotation")
-            rotation = (last+1)%4 if type(last) is int and 0<=last<4 else 0
+            rotation = (last + 1) % 4 if type(last) is int and 0 <= last < 4 else 0
             jobs, info = jooble.search(jooble_key, rotation)
         elif name in REMOTE:
-            jobs, info = collect_remote(name, old, offset // 6) if offset else collect_remote(name, old)
+            if name in indonesia.ENDPOINTS:
+                last = prior.get("rotation")
+                index = (last + 1) % 4 if type(last) is int else 0
+                jobs, info = collect_remote(name, old, index)
+            else:
+                jobs, info = collect_remote(name, old)
         elif feed:
             jobs, info = collect_feed(*feed, client=client)
         else:
             jobs, info = collect_source(name, old, offset)
         info = dict(info)
-        accepted = {url_of(row): row for row in jobs if valid_job(row) and not excluded_employer(row.get("company"))}
+        accepted = {
+            url_of(row): row
+            for row in jobs
+            if valid_job(row) and not excluded_employer(row.get("company"))
+        }
         if any(not valid_job(row) for row in jobs) and info["status"] == "ok":
             info["status"] = "parse_error"
     except FetchError as err:
@@ -93,6 +102,7 @@ def coverage(updates, statuses, old):
         j
         for j in updates
         if not j.get("closed")
+        and not excluded_employer(j.get("company"))
         and not j.get("actuarialCredential")
         and not j.get("statusChecked")
         and not (j.get("verification") == "snippet" and url_of(j) in closed)
@@ -130,6 +140,7 @@ def coverage(updates, statuses, old):
         group = key(unique[url_of(j)])
         representatives.setdefault(group, j)
         source_groups.setdefault(j.get("source"), {}).setdefault(group, j)
+    historical.update(key(job) for url, job in unique.items() if url in known)
     groups = {}
     for job in active:
         groups.setdefault(key(unique[url_of(job)]), set()).add(job.get("source"))

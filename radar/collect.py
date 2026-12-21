@@ -31,7 +31,13 @@ from radar.core import (
 from radar.http_client import Client, FetchError, origin
 
 BOARDS = {
-    **{name: [base + "?q=&locationsearch=Jakarta" + (f"&startrow={25*i}" if i else "") for i in range(pages)] for name,(base,pages) in CAREERS.items()},
+    **{
+        name: [
+            base + "?q=&locationsearch=Jakarta" + (f"&startrow={25 * i}" if i else "")
+            for i in range(pages)
+        ]
+        for name, (base, pages) in CAREERS.items()
+    },
     "LinkedIn": [
         "https://www.linkedin.com/jobs/search/?keywords=data%20analyst%20fresh%20graduate&location=Indonesia&f_E=1%2C2&start=0",
         "https://www.linkedin.com/jobs/search/?keywords=actuarial&location=Indonesia&f_E=1%2C2&start=0",
@@ -370,6 +376,10 @@ def collect_source(name, old, offset, limit=None):
     boards = list(BOARDS[name])
     labels = {}
     summaries = {}
+    if name == "Kalibrr":
+        # Keep a slow or empty first query from starving other categories.
+        index = offset // 6 % len(boards)
+        boards = boards[index:] + boards[:index]
     if name in CAREERS or name in {"Glints", "Dealls"}:
         client.end = time.monotonic() + 235
     host = origin(boards[0])
@@ -384,7 +394,12 @@ def collect_source(name, old, offset, limit=None):
             if err.code in (404, 410) and not err.wait:
                 problem = err
                 continue
-            if summaries or candidates and err.state not in {"policy", "blocked", "rate_limited"} and not err.wait:
+            if (
+                summaries
+                or candidates
+                and err.state not in {"policy", "blocked", "rate_limited"}
+                and not err.wait
+            ):
                 problem = err
                 break
             raise
@@ -405,7 +420,9 @@ def collect_source(name, old, offset, limit=None):
         )
         if name in CAREERS and board_index == 0:
             # Only visit advertised pages from the fixed search template.
-            links = {urljoin(board,a["href"]) for a in soup.select("a[href*=startrow]")}
+            links = {
+                urljoin(board, a["href"]) for a in soup.select("a[href*=startrow]")
+            }
             boards[1:] = [page for page in boards[1:] if page in links]
         if name == "Kalibrr":
             summaries.update(cards(soup, board))
@@ -418,7 +435,11 @@ def collect_source(name, old, offset, limit=None):
                     label = a.get_text(" ", strip=True)
                     if len(label) > len(labels.get(u, "")):
                         labels[u] = label
-                    rank = career_priority(label) if name in CAREERS else priority(u, label)
+                    rank = (
+                        career_priority(label)
+                        if name in CAREERS
+                        else priority(u, label)
+                    )
                     if rank is None:
                         continue
                     candidates[u] = min(candidates.get(u, 3), rank)
@@ -478,9 +499,15 @@ def collect_source(name, old, offset, limit=None):
         checked += 1
         try:
             response = client.get(url)
-            if response.url and canonical(response.url) != url and not (
-                name in CAREERS and detail_url(name, response.url)
-                and urlsplit(response.url).path.rstrip("/").split("/")[-1] == urlsplit(url).path.split("/")[-1]
+            if (
+                response.url
+                and canonical(response.url) != url
+                and not (
+                    name in CAREERS
+                    and detail_url(name, response.url)
+                    and urlsplit(response.url).path.rstrip("/").split("/")[-1]
+                    == urlsplit(url).path.split("/")[-1]
+                )
             ):
                 raise FetchError("parse_error")
             job = parse_detail(
@@ -533,7 +560,9 @@ def feed_job(post, slug, company, greenhouse):
         desc = BeautifulSoup(unescape(post["content"]), "html.parser").get_text(" ")
         url = post["absolute_url"]
         if not re.fullmatch(
-            r"https://(?:job-)?boards(?:\.eu)?\.greenhouse\.io/" + re.escape(slug) + r"/jobs/\d+(?:\?.*)?",
+            r"https://(?:job-)?boards(?:\.eu)?\.greenhouse\.io/"
+            + re.escape(slug)
+            + r"/jobs/\d+(?:\?.*)?",
             url,
         ):
             raise ValueError

@@ -116,8 +116,9 @@ export function normalized(jobs, now = new Date()) {
     }
     // Reclassify legacy programmes in memory without rewriting archived data.
     if (['MT / ODP','Aktuaria','Perbankan','Risk & Kredit','Asuransi'].includes(j.category)
-        && /\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|programme?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:programme?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate programmes?|future talent|the complete banker)\b/i.test(identityPart(j.title)))
+        && /\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b/i.test(identityPart(j.title)))
       j.category = 'Graduate Programs';
+    j.updatedOn = calendarDay(raw.updatedOn);
     j.postedAt = calendarDay(raw.postedAt);
     j.deadline = calendarDay(raw.deadline);
     const expires =
@@ -136,10 +137,13 @@ export function normalized(jobs, now = new Date()) {
     j.match = relevanceScore(raw.match);
     const company =
       identityPart(j.company)
+        .replace(/^straitsx fazz group$/, "straitsx")
         .replace(/^pt /, '')
         .replace(/(?: (?:persero|tbk|ltd|limited))+$/, '') || j.company;
     let region = identityPart(j.location)
-      .replace(/ indonesia$/, '')
+      .replace(/^indonesia kota tidak disebut$/, 'indonesia')
+      .replace(/ (?:indonesia|id)$/, '')
+      .replace(/^(?:location|lokasi) /, '')
       .replace(/^kota /, '');
     if (
       /^(?:(?:dki|south|north|central|west|east) )?jakarta(?: (?:pusat|selatan|timur|barat|utara))?(?: dki jakarta| jakarta)?$/.test(
@@ -183,12 +187,21 @@ export function normalized(jobs, now = new Date()) {
       groups.set(k + '#' + j.url, j);
       continue;
     }
-    if (old.verification === 'snippet' && j.verification === 'verified') {
+    const preferDirect = ['Lokr', 'Fungsi.id', 'Jooble Indonesia'].includes(old.source) &&
+      !['Lokr', 'Fungsi.id', 'Jooble Indonesia'].includes(j.source);
+    if ((old.verification === 'snippet' || preferDirect) && j.verification === 'verified') {
       // Never turn a snippet's experience claim into a verified one.
       old = {
         ...j,
-        links: old.links,
+        links: [...j.links, ...old.links.filter(link => link.url !== j.url)],
         sources: sourcesOf(old).map((name) => ({ name })),
+        ...(old.verification === 'verified' && {
+          statusChecked: old.statusChecked === true || j.statusChecked === true,
+          actuarialCredential: old.actuarialCredential === true || j.actuarialCredential === true,
+          experienceSignal: ['two_years', 'one_year'].find(
+            signal => [old.experienceSignal, j.experienceSignal].includes(signal),
+          ) || j.experienceSignal,
+        }),
       };
       groups.set(k, old);
     }
@@ -242,8 +255,23 @@ export function filterJobs(
   now = new Date(),
 ) {
   const text = query.toLowerCase().trim();
-  return jobs
+  const shortlist = sort === 'shortlist' && scope === 'active';
+  const rank = new Map();
+  const result = jobs
     .filter((j) => {
+      if (shortlist) {
+        const checked = daysAgo(j.lastVerified, now);
+        const age = daysAgo(j.postedAt, now);
+        if (j.verification !== 'verified' || !/^https:\/\//.test(j.url || '') ||
+            !Number.isFinite(checked) || checked < 0 || checked > 7 ||
+            (age !== null && age > 180 && !j.deadline) ||
+            relevanceScore(j.match) === null || (age !== null && age < 0)) return false;
+        const experienceBonus = {graduate:12, early_career:3, one_year:-3, two_years:-8};
+        rank.set(j, Number(j.match) +
+          (Object.hasOwn(experienceBonus, j.experienceSignal) ? experienceBonus[j.experienceSignal] : 0) +
+          (j.category === 'Aktuaria' ? 8 : 0) +
+          (age !== null && age <= 30 ? 4 : 0));
+      }
       if (scope === 'active' && !recommended(j)) return false;
       if (scope !== 'all' && j.closed !== (scope === 'closed')) return false;
       if (experience) {
@@ -285,6 +313,10 @@ export function filterJobs(
     .sort((a, b) => {
       if (sort === 'deadline')
         return (a.deadline || '9999').localeCompare(b.deadline || '9999');
+      if (shortlist) {
+        const advantage = rank.get(b) - rank.get(a);
+        if (advantage) return advantage;
+      }
       const newest =
         (b.postedAt || '').localeCompare(a.postedAt || '') ||
         (b.firstSeen || '').localeCompare(a.firstSeen || '');
@@ -292,6 +324,7 @@ export function filterJobs(
         ? newest
         : (Number(b.match) || 0) - (Number(a.match) || 0) || newest;
     });
+  return shortlist ? result.slice(0,30) : result;
 }
 export function metrics(jobs, now = new Date()) {
   const date = today(now),

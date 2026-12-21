@@ -21,8 +21,11 @@ def embedded_jobs(soup):
         jobs = json.loads(tag.string)["props"]["pageProps"]["jobs"]
         if not isinstance(jobs, list):
             return {}
-        return {str(row["id"]): row for row in jobs[:100]
-                if isinstance(row, dict) and type(row.get("id")) is int}
+        return {
+            str(row["id"]): row
+            for row in jobs[:100]
+            if isinstance(row, dict) and type(row.get("id")) is int
+        }
     except (KeyError, TypeError, ValueError, RecursionError):
         return {}
 
@@ -30,12 +33,14 @@ def embedded_jobs(soup):
 def enrich(row, url, title, company):
     # Do not trust job order, unrelated recommendations, or private postings.
     fields = urlsplit(url).path.split("/c/")[-1].split("/")
-    if (row.get("visibility") != "public"
+    if (
+        row.get("visibility") != "public"
         or clean(row.get("name")).casefold() != title.casefold()
         or clean(row.get("companyName")).casefold() != company.casefold()
         or not isinstance(row.get("company"), dict)
         or row["company"].get("code") != fields[0]
-        or str(row.get("id")) != fields[2]):
+        or str(row.get("id")) != fields[2]
+    ):
         return None
     end = row.get("applicationEndDate")
     if end:
@@ -99,7 +104,9 @@ def parse_card(heading, url, metadata=None):
             re.I,
         ):
             continue
-        if re.search(r"\b(?:supervisor|managerial|director|mid[ -]senior)\b", body, re.I):
+        if re.search(
+            r"\b(?:supervisor|managerial|director|mid[ -]senior)\b", body, re.I
+        ):
             return {}
         extra = {}
         if metadata is not None:
