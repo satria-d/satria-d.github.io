@@ -112,7 +112,7 @@ DURATION = re.compile(
     r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
 )
 PROGRAM = re.compile(
-    r"\b(?:odp|bflp|mdp|mt|gdp|management development programme?|management trainees?|officer development programme?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? programme?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
+    r"\b(?:odp|bflp|mdp|mt(?! haryono\b)|gdp|management development programme?|management trainees?|officer development programme?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? programme?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
 )
 INSURANCE = re.compile(
     r"\b(?:insurance|reinsurance|asuransi|reasuransi|aktuar\w*|actuar\w*|mortality|policyholders?|premiums?|premi|ifrs ?17|psak ?117)\b"
@@ -167,7 +167,7 @@ def finance_category(title, description=""):
         ):
             return "Risk & Kredit"
     if re.search(
-        r"\b(?:corporate banking|investment banking|transaction banking|institutional banking|global banking|consumer banking|banking operations?|analis perbankan|operasional kredit|trade operations?|treasury|alm|asset (?:and )?liabilit(?:y|ies) management|treasury|tresuri|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
+        r"\b(?:corporate banking|investment banking|transaction banking|institutional banking|global banking|consumer banking|banking operations?|analis perbankan|operasional kredit|trade operations?|treasury|alm|asset (?:and )?liabilit(?:y|ies) management|tresuri|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
         title,
     ):
         return "Perbankan"
@@ -298,6 +298,12 @@ def match(title, description, location):
         description,
     ):
         return None
+    # Ignore age and duration of a programme. Only explicit work requirements count.
+    for amount in re.findall(
+        r"\b(?:work experience|pengalaman(?: kerja)?|experience)\s*(?:min(?:imum|imal)?\.?|at least)?\s*:?\s*(\d{1,3})\s*(?:months?|bulan)\b|\b(\d{1,3})\s*(?:months?|bulan) (?:of )?(?:work |working |prior )?(?:experience|pengalaman)\b",
+        description,
+    ):
+        exp.append(str((int(amount[0] or amount[1]) + 11) // 12))
     if any(int(n) > 2 for n in exp):
         return None
     if NEGATIVE.search(description) and not any(int(n) > 0 for n in exp):
@@ -305,7 +311,7 @@ def match(title, description, location):
     description = duration
     entry = cap or bool(
         re.search(
-            r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
+            r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry[ -]level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
             description + " " + title,
         )
     )
@@ -495,8 +501,7 @@ def merge(previous, updates, timestamp):
             and old.get("statusChecked") is True
             and not incoming.get("statusChecked")
         ):
-            old.pop("statusChecked", None)
-            row.pop("statusChecked", None)
+            row["statusChecked"] = False
         # A refreshed portal timestamp must not make an existing posting look new.
         if (
             sourced_date(old.get("postedAt"))

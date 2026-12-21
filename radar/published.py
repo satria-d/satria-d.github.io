@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from collections import defaultdict
 
 from radar.collect import health
@@ -161,8 +162,6 @@ def search():
     queues = defaultdict(list)
     try:
         raw = Client(4)
-        import time
-
         raw.end = time.monotonic() + 165
         client = Published(raw)
         for query in QUERIES:

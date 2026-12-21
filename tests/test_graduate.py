@@ -201,7 +201,7 @@ class Quality(TestCase):
         new["postedAt"] = "2025-02-01"
         rows = merge([old], [new], now())
         self.assertEqual(rows[0]["postedAt"], "2025-01-02")
-        self.assertNotIn("statusChecked", rows[0])
+        self.assertIs(rows[0]["statusChecked"], False)
         self.assertTrue(old["statusChecked"])
 
     def test_groups_do_not_inflate_graduate_counts(self):
@@ -220,3 +220,94 @@ class Quality(TestCase):
             coverage([{**alt, "verification": "snippet"}], [], [])["uniqueExperience"],
             {"snippet": 1},
         )
+
+
+class Notifications(TestCase):
+    def message(self, domain, link, auth="pass", experience="Fresh graduates welcome"):
+        from email.message import EmailMessage
+
+        from radar import alerts
+
+        mail = EmailMessage()
+        mail["From"] = "job@" + domain
+        mail["Authentication-Results"] = (
+            "mx.google.com; dmarc=" + auth + " header.from=" + domain
+        )
+        mail.set_content(
+            "Personal introduction\n\nPosisi: Credit Analyst\nPerusahaan: Example\nLokasi: Bandung\nPengalaman: "
+            + experience
+            + "\nTautan: "
+            + link
+            + "\n\nUnsubscribe"
+        )
+        return alerts.parse(mail.as_bytes())
+
+    def test_direct_labels_without_html(self):
+        for domain, link, name in [
+            (
+                "linkedin.com",
+                "https://id.linkedin.com/comm/jobs/view/123456?tracking=private",
+                "LinkedIn",
+            ),
+            (
+                "jobstreet.com",
+                "https://id.jobstreet.com/id/job/123456?token=private",
+                "JobStreet",
+            ),
+        ]:
+            rows, ok = self.message(domain, link)
+            self.assertTrue(ok)
+            self.assertEqual(rows[0]["via"], name)
+            self.assertEqual(rows[0]["verification"], "snippet")
+            self.assertNotRegex(
+                str(rows), "private|token|tracking|Personal|Unsubscribe"
+            )
+            self.assertFalse(self.message(domain, link, auth="fail")[0])
+            self.assertFalse(
+                self.message(domain, link, experience="Minimum 4 years")[0]
+            )
+            self.assertFalse(
+                self.message(domain, "https://other.example/job/123456")[0]
+            )
+
+    def test_no_guessing_on_ambiguous_plaintext(self):
+        from radar.alerts import plain_cards
+
+        self.assertFalse(
+            plain_cards(
+                "LinkedIn",
+                "Hello\nGraduate Analyst\nExample\nBandung\nhttps://www.linkedin.com/jobs/view/123456",
+            )[0]
+        )
+
+
+class Thresholds(TestCase):
+    def test_age_and_required_experience_are_different(self):
+        from test_automation import ld
+
+        from radar.collect import parse_detail
+
+        url = "https://dealls.com/loker/example~x"
+        body = "<h1>Data Analyst</h1>"
+        self.assertTrue(
+            parse_detail(url, body + "Usia 25 tahun" + ld(), board="Dealls")
+        )
+        self.assertIsNone(parse_detail(url, body + "3–5 tahun" + ld(), board="Dealls"))
+        self.assertIsNone(
+            match("Junior Treasury", "pengalaman minimal 36 bulan", "Bandung")
+        )
+        self.assertIsNone(
+            match("Junior Treasury", "30 months of work experience", "Bandung")
+        )
+        self.assertIsNone(match("Operator MT Haryono", "entry level", "Jakarta"))
+        self.assertEqual(
+            match("MT", "Training 36 months", "Jakarta")["category"], "MT / ODP"
+        )
+
+    def test_missing_qualifications_cannot_invent_eligibility(self):
+        row = {k: v for k, v in L.items() if k != "kualifikasi"}
+        self.assertIsNone(jobs.detail(jobs.LOKR, row, row))
+        job = jobs.detail(
+            jobs.LOKR, row, {**row, "deskripsi": "Fresh graduates welcome"}
+        )
+        self.assertEqual(job["experienceSignal"], "graduate")

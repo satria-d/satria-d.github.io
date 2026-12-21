@@ -10,7 +10,7 @@ from radar.collect import BOARDS
 from radar.feeds import REMOTE
 from sync_jobs import coverage, gather
 
-PAUSED = frozenset({"LinkedIn", "JobStreet", "Kalibrr", "YubHub"})
+PAUSED = frozenset({"LinkedIn", "JobStreet", "Kalibrr", "YubHub", "Glints", "Jobs Every Hour"})
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
     # Explicit allowlist; never emit titles, job descriptions, URL, exceptions or credentials.
     metrics = [
         "source", "status", "http", "reason", "stage", "cooldown", "found",
-        "discovered", "checked", "estimatedUnique", "categories", "exclusive",
+        "discovered", "checked", "estimatedUnique", "categories", "exclusive", "experience",
     ]
     print("DIAGNOSTIC", json.dumps({
         "history": "empty (no production data)",

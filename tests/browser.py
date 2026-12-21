@@ -61,9 +61,10 @@ def check(page, server):
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
           jobs.push({...jobs[0],title:'Actuarial Fellow',url:'https://example.org/fellow',actuarialCredential:true});
           jobs[1].experienceSignal='graduate';
+          jobs[2].experienceSignal='two_years';
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
           if(mode==='empty')jobs.length=0;
-          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,estimatedUnique:232,categories:{Aktuaria:3,Perbankan:4},newUrls:2,knownDates:238,explicit:210,graduateSignals:12},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
+          return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,estimatedUnique:232,categories:{Aktuaria:3,Perbankan:4},newUrls:2,knownDates:238,explicit:210,graduateSignals:12,uniqueExperience:{graduate:11}},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
             sources:[{source:'JobStreet',status:'blocked',stage:'robots',reason:'redirect_host',http:403,at:'2026-01-01'},
              {source:'Himalayas',status:'ok',signals:{'Data & BI':2}},{source:'Example',status:'ok',found:1,exclusive:3,estimatedUnique:5,categories:{Underwriting:2},discovered:42,checked:12},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
         }""",
@@ -150,6 +151,18 @@ def check(page, server):
     fits()
     assert "tingkat Fellow" not in page.locator("#feed-page").inner_text()
     assert "menerima fresh graduate" in page.locator("#feed-page").inner_text()
+    page.locator("#experience").select_option("graduate")
+    assert page.locator(".job-card").count() == 1
+    page.locator("#experience").select_option("junior")
+    assert page.locator(".job-card").count() == 2
+    fits()
+    page.locator("#reset").click()
+    page.locator("#scope-all").click()
+    page.locator("#search").fill("Fellow")
+    assert "tingkat Fellow" in page.locator("#feed-page").inner_text()
+    page.locator("#scope-active").click()
+    assert page.locator("#empty").is_visible()
+    page.locator("#empty-reset").click()
     page.locator("#more").click()
     assert page.locator(".job-card").count() == 48
     page.locator("summary").first.click()
@@ -166,7 +179,7 @@ def check(page, server):
     assert "Aktuaria 3" in page.locator("#coverage").inner_text()
     assert "Underwriting 2" in page.locator("#sources").inner_text()
     assert "232 posisi" in page.locator("#coverage").inner_text()
-    assert "12 tautan detail menyebut menerima fresh graduate" in page.locator("#coverage").inner_text()
+    assert "Sekitar 11 posisi berbeda menyebut menerima fresh graduate" in page.locator("#coverage").inner_text()
     assert "3 posisi terpantau" in page.locator("#sources").inner_text()
     assert "12 detail" in page.locator("#sources").inner_text()
     assert not page.locator("#dashboard").get_attribute("aria-busy")

@@ -216,13 +216,21 @@ test('Financial cross-posts keep separate specialties and multi-city postings', 
 });
 
 test('Ineligible legacy rows stay accessible without inflating active counts', () => {
-  const rows = normalized([
-    {...sample[0], actuarialCredential: true},
-    {...sample[1], statusChecked: true, closed: false},
-    {...sample[0], title:'Risk Analyst', statusChecked:'2026-11-20T12:00:00Z', postedAt:'2027-01-01'},
-  ], now);
-  assert.equal(filterJobs(rows, {scope:'all'}, now).length, 3);
-  assert.equal(filterJobs(rows, {scope:'closed'}, now).length, 0);
+  const rows = normalized(
+    [
+      { ...sample[0], actuarialCredential: true },
+      { ...sample[1], statusChecked: true, closed: false },
+      {
+        ...sample[0],
+        title: 'Risk Analyst',
+        statusChecked: '2026-11-20T12:00:00Z',
+        postedAt: '2027-01-01',
+      },
+    ],
+    now,
+  );
+  assert.equal(filterJobs(rows, { scope: 'all' }, now).length, 3);
+  assert.equal(filterJobs(rows, { scope: 'closed' }, now).length, 0);
   assert.equal(metrics(rows, now).active, 1);
   const active = filterJobs(rows, {}, now);
   assert.equal(active.length, 1);
@@ -230,10 +238,68 @@ test('Ineligible legacy rows stay accessible without inflating active counts', (
 });
 
 test('Bandung and programme aliases match the collector without losing originals', () => {
-  const rows = normalized([
-    {...sample[0], location:'Bandung, West Java', title:'Graduate Banking Programme',url:'https://example.org/1'},
-    {...sample[0], location:'Kota Bandung, Jawa Barat', title:'Graduate Banking Program',source:'Lokr',url:'https://example.org/2'},
-  ],now);
-  assert.equal(rows.length,1);
-  assert.equal(rows[0].links.length,2);
+  const rows = normalized(
+    [
+      {
+        ...sample[0],
+        location: 'Bandung, West Java',
+        title: 'Graduate Banking Programme',
+        url: 'https://example.org/1',
+      },
+      {
+        ...sample[0],
+        location: 'Kota Bandung, Jawa Barat',
+        title: 'Graduate Banking Program',
+        source: 'Lokr',
+        url: 'https://example.org/2',
+      },
+    ],
+    now,
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].links.length, 2);
+});
+
+test('Experience filters require a detail signal and exclude snippets in either order', () => {
+  const snippet = {
+    ...sample[0],
+    source: 'Alert',
+    verification: 'snippet',
+    experienceSignal: 'graduate',
+    url: 'https://example.org/1',
+  };
+  const detail = {
+    ...sample[0],
+    source: 'Lokr',
+    verification: 'verified',
+    experienceSignal: 'one_year',
+    url: 'https://example.org/2',
+  };
+  for (const pair of [
+    [snippet, detail],
+    [detail, snippet],
+  ]) {
+    const grouped = normalized(pair, now);
+    assert.equal(
+      filterJobs(grouped, { experience: 'graduate' }, now).length,
+      0,
+    );
+    assert.equal(filterJobs(grouped, { experience: 'junior' }, now).length, 1);
+    assert.equal(grouped[0].links.length, 2);
+    assert.equal(grouped[0].source, 'Lokr');
+  }
+  assert.equal(
+    filterJobs([snippet], { experience: 'graduate' }, now).length,
+    0,
+  );
+  const noSignal = { ...detail };
+  delete noSignal.experienceSignal;
+  assert.equal(
+    filterJobs(
+      normalized([snippet, noSignal], now),
+      { experience: 'graduate' },
+      now,
+    ).length,
+    0,
+  );
 });

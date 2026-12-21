@@ -139,14 +139,18 @@ export function normalized(jobs, now = new Date()) {
       )
     )
       region = 'jakarta';
-    if (['bandung jawa barat', 'bandung west java', 'bandung bandung'].includes(region))
+    if (
+      ['bandung jawa barat', 'bandung west java', 'bandung bandung'].includes(
+        region,
+      )
+    )
       region = 'bandung';
     const title = identityPart(j.title).replace(/\bprogramme\b/g, 'program');
     const k = JSON.stringify([company, title, region]);
     // Separate same-employer requisitions can have identical display text.
     // Group cross-posts for display only, retaining every attributed URL.
     j.links = j.url ? [{ name: j.source, url: j.url }] : [];
-    const old = groups.get(k);
+    let old = groups.get(k);
     if (!old) {
       groups.set(k, j);
       continue;
@@ -168,11 +172,30 @@ export function normalized(jobs, now = new Date()) {
       groups.set(k + '#' + j.url, j);
       continue;
     }
+    if (old.verification === 'snippet' && j.verification === 'verified') {
+      // Never turn a snippet's experience claim into a verified one.
+      old = {
+        ...j,
+        links: old.links,
+        sources: sourcesOf(old).map((name) => ({ name })),
+      };
+      groups.set(k, old);
+    }
     if (j.actuarialCredential === true) old.actuarialCredential = true;
     if (j.statusChecked === true) old.statusChecked = true;
     // On cross-posts, do not hide stricter experience indications.
-    const experienceRank = ['title_only', 'early_career', 'graduate', 'one_year', 'two_years'];
-    if (experienceRank.indexOf(j.experienceSignal) > experienceRank.indexOf(old.experienceSignal))
+    const experienceRank = [
+      'title_only',
+      'early_career',
+      'graduate',
+      'one_year',
+      'two_years',
+    ];
+    if (
+      j.verification !== 'snippet' &&
+      experienceRank.indexOf(j.experienceSignal) >
+        experienceRank.indexOf(old.experienceSignal)
+    )
       old.experienceSignal = j.experienceSignal;
     old.sources = [...new Set([...sourcesOf(old), ...sourcesOf(j)])].map(
       (name) => ({ name }),
@@ -184,7 +207,11 @@ export function normalized(jobs, now = new Date()) {
 }
 // Keep historical evidence accessible under Semua without calling it closed.
 function recommended(job) {
-  return !job.closed && job.actuarialCredential !== true && job.statusChecked !== true;
+  return (
+    !job.closed &&
+    job.actuarialCredential !== true &&
+    job.statusChecked !== true
+  );
 }
 
 export function filterJobs(
@@ -194,6 +221,7 @@ export function filterJobs(
     category = '',
     source = '',
     location = '',
+    experience = '',
     age = '',
     scope = 'active',
     sort = 'fit',
@@ -205,6 +233,19 @@ export function filterJobs(
     .filter((j) => {
       if (scope === 'active' && !recommended(j)) return false;
       if (scope !== 'all' && j.closed !== (scope === 'closed')) return false;
+      if (experience) {
+        if (
+          j.verification === 'snippet' ||
+          j.actuarialCredential === true ||
+          j.statusChecked === true
+        )
+          return false;
+        const signals =
+          experience === 'junior'
+            ? ['graduate', 'one_year', 'two_years']
+            : ['graduate'];
+        if (!signals.includes(j.experienceSignal)) return false;
+      }
       if (category && j.category !== category) return false;
       if (source && !sourcesOf(j).includes(source)) return false;
       if (location && !sameRegion(j.location || '', location)) return false;

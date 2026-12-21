@@ -25,13 +25,14 @@ class Diagnostic(unittest.TestCase):
             runpy.run_path("scripts/measure-coverage.py", run_name="__main__")
         old, count, prior, feeds_only = gather.call_args.args
         self.assertEqual((old, count, feeds_only), ([], 0, False))
-        self.assertEqual(set(prior), {"LinkedIn", "JobStreet", "Kalibrr", "YubHub"})
+        self.assertEqual(set(prior), {"LinkedIn", "JobStreet", "Kalibrr", "YubHub", "Glints", "Jobs Every Hour"})
         self.assertFalse(gather.call_args.kwargs)
         self.assertNotIn("PRIVATE-MARKER", output.getvalue())
         self.assertNotIn("private content", output.getvalue())
         self.assertNotIn("example.com", output.getvalue())
         report = json.loads(output.getvalue().removeprefix("DIAGNOSTIC "))
         self.assertEqual(report["coverage"]["graduateSignals"], 1)
+        self.assertEqual(report["coverage"]["categoryExperience"],{"Aktuaria":{"graduate":1}})
 
     def test_explicit_include_and_skip(self):
         with (

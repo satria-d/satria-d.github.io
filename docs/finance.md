@@ -1,5 +1,7 @@
 # Radar Karier 2.0 · cakupan aktuaria dan perbankan
 
+> Catatan historis. Lihat [hasil dan konfigurasi 21 Desember](graduate.md) untuk status terbaru. BNP Paribas sudah keluar dari cakupan.
+
 15 Desember 2026 WIB · [PR #1](https://github.com/satria-d/satria-d.github.io/pull/1) · [Uji langsung](https://github.com/satria-d/satria-d.github.io/actions/runs/49507825543/job/152414481885) · [Kode pengukuran](https://github.com/satria-d/satria-d.github.io/blob/963e2c205ace281565205e97e3148d03fdd1d47e/measure.py)
 
 **Rekomendasi untuk pemilik.** Tinjau di branch pengembangan dan tahan rilis. Estimasi hasil unik meningkat 50% antara dua sampel. Satu posisi terkait aktuaria perlu verifikasi kualifikasi profesional. Empat jalur langsung yang bermasalah belum terbukti pulih. Belum ada bukti cakupan alternatif menyamai portal yang dibatasi.

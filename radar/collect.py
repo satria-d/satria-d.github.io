@@ -275,7 +275,7 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
                     flags=re.I,
                 )[0][:500]
                 experience = re.search(
-                    r"\b(?:min\.?\s*)?(?:fresh ?grad(?:uate)?s?|less than a year|kurang dari (?:setahun|1 tahun)|\d{1,2}\+?(?:\s*[-–]\s*\d+)?\s*(?:years?|tahun)(?: of)? (?:experience|pengalaman)|[012]\s*[-–]\s*\d+\s*(?:years?|tahun))\b",
+                    r"\b(?:min\.?\s*)?(?:fresh ?grad(?:uate)?s?|less than a year|kurang dari (?:setahun|1 tahun)|\d{1,2}\+?(?:\s*[-–]\s*\d+)?\s*(?:years?|tahun)(?: of)? (?:experience|pengalaman)|\d\s*[-–]\s*\d+\s*(?:years?|tahun)|(?:min\.?|pengalaman(?: kerja)?|experience)\s*:?\s*\d\+?\s*(?:years?|tahun))\b",
                     header,
                     re.I,
                 )

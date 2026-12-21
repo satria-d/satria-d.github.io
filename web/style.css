@@ -152,3 +152,11 @@ footer { margin-top:22px; border-top:1px solid var(--line); color:var(--muted); 
 .coverage small { grid-column:1/-1; border-top:1px solid var(--line); padding-top:12px; }
 .other-links { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; }
 @media(max-width:780px){.coverage{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}}
+
+.filter-tools { flex-wrap:wrap; }
+.filter-tools select { min-height:34px; }
+@media(max-width:480px) {
+  .results .section-top { flex-wrap:wrap; gap:10px; }
+  .filter-tools { gap:6px; }
+  .location-field select { max-width:calc(45vw - 30px); }
+}

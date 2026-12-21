@@ -75,12 +75,73 @@ def safe_field(value):
     )
 
 
+def plain_cards(via, body):
+    """Strict labelled blocks only. Never infer a company from an email greeting."""
+    jobs = {}
+    recognized = False
+    for block in re.split(r"\n[ \t]*\n", body.replace("\r", ""))[:100]:
+        lines = [clean(line) for line in block.splitlines() if clean(line)]
+        if len(lines) not in (4, 5):
+            continue
+        fields = []
+        for pattern, line in zip(
+            ("title|position|posisi|jabatan", "company|perusahaan", "location|lokasi"),
+            lines,
+        ):
+            label, sep, value = line.partition(":")
+            if (
+                not sep
+                or not re.fullmatch(pattern, label, re.I)
+                or not safe_field(clean(value))
+            ):
+                break
+            fields.append(clean(value))
+        if len(fields) != 3:
+            continue
+        title, company, place = fields
+        if not eligible_location(place):
+            continue
+        experience = ""
+        if len(lines) == 5:
+            evidence = re.fullmatch(
+                r"(?:experience|pengalaman): (.{1,140})", lines[3], re.I
+            )
+            if not evidence or not safe_field(evidence[1]):
+                continue
+            experience = evidence[1]
+        link = re.fullmatch(
+            r"(?:(?:url|link|tautan|view job|lihat lowongan): )?(https://[^\s<>]+)",
+            lines[-1],
+            re.I,
+        )
+        url = direct(via, link[1]) if link else None
+        if not url:
+            continue
+        recognized = True
+        fit = match(title, experience, place)
+        if fit:
+            jobs[url] = dict(
+                company=company,
+                title=title,
+                location=place,
+                url=url,
+                source=NAME,
+                via=via,
+                verification="snippet",
+                closed=False,
+                **fit,
+            )
+    return list(jobs.values()), recognized
+
+
 def parse(raw):
     message = BytesParser(policy=policy.default).parsebytes(raw)
     via = sender(message)
-    part = message.get_body(preferencelist=("html",))
+    part = message.get_body(preferencelist=("html", "plain"))
     if not via or not part:
         return [], False
+    if part.get_content_type() == "text/plain":
+        return plain_cards(via, part.get_content())
     soup = BeautifulSoup(part.get_content(), "html.parser")
     rows = {}
     recognized = False
@@ -95,8 +156,17 @@ def parse(raw):
             ids = {direct(via, l["href"]) for l in card.select("a[href]")} - {None}
             if ids != {url}:
                 break
-            tail = card.get_text("\n", strip=True).partition(title)[2]
+            text = card.get_text("\n", strip=True)
+            _, sep, tail = text.partition(title)
+            if not sep:
+                # Multipart link titles can be spread across multiple spans.
+                text = card.get_text(" ", strip=True)
+                _, sep, tail = text.partition(title)
+                if not sep:
+                    continue
             lines = [clean(x) for x in re.split(r"[\n·•|]", tail) if clean(x)]
+            if lines and re.fullmatch(r"(?:verified|terverifikasi)", lines[0], re.I):
+                lines.pop(0)
             if len(lines) < 2:
                 continue
             company, place = lines[:2]
@@ -172,4 +242,5 @@ def search(credentials):
                     problem = FetchError("parse_error")
     except (imaplib.IMAP4.error, OSError):
         problem = FetchError("unavailable")
-    return rows, health(checked, problem)
+    counts = {name: len({j["url"] for j in rows if j["via"] == name}) for name in LINKS}
+    return rows, {**health(checked, problem), "alertLinks": counts}

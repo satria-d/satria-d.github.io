@@ -261,6 +261,7 @@ $('unlock').addEventListener('submit', async (e) => {
     $('search').value = '';
     $('age').value = '';
     $('location').value = '';
+    $('experience').value = '';
     $('sort').value = 'fit';
     setPage('feed');
     setup();
@@ -426,7 +427,7 @@ function setup() {
       );
     const graduates = c.uniqueExperience?.graduate;
     if (Number.isSafeInteger(graduates) && graduates >= 0 && graduates <= c.estimatedUnique)
-      panel.append(el('small', graduates + ' estimasi posisi berbeda menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
+      panel.append(el('small', 'Sekitar ' + graduates + ' posisi berbeda menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
     else if (Number.isSafeInteger(c.graduateSignals) && c.graduateSignals >= 0 && c.graduateSignals <= c.activeUrls)
       panel.append(el('small', c.graduateSignals + ' tautan detail menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
     if (breakdown(c.categories))
@@ -533,6 +534,13 @@ function setup() {
               breakdown(s.categories),
           ),
         );
+      if (!s.cooldown && s.source === 'Notifikasi lowongan') {
+        for (const platform of ['JobStreet', 'LinkedIn']) {
+          const count = s.alertLinks?.[platform];
+          if (Number.isSafeInteger(count) && count >= 0)
+            info.append(el('small', platform + ' · ' + count + ' tautan dari notifikasi'));
+        }
+      }
       if (!s.cooldown && Number.isSafeInteger(s.exclusive) && s.exclusive > 0)
         info.append(
           el('small', s.exclusive + ' posisi terpantau hanya di sumber ini'),
@@ -656,12 +664,12 @@ function renderCategories() {
     container.append(b);
   }
 }
-for (const id of ['search', 'age', 'source', 'sort', 'location'])
+for (const id of ['search', 'age', 'source', 'sort', 'location', 'experience'])
   $(id).addEventListener('input', () => {
     limit = 24;
     render();
   });
-for (const value of ['active', 'closed'])
+for (const value of ['active', 'closed', 'all'])
   $('scope-' + value).addEventListener('click', () => {
     scope = value;
     limit = 24;
@@ -669,7 +677,7 @@ for (const value of ['active', 'closed'])
   });
 function reset() {
   selectedCategory = '';
-  for (const id of ['search', 'age', 'source', 'location']) $(id).value = '';
+  for (const id of ['search', 'age', 'source', 'location', 'experience']) $(id).value = '';
   limit = 24;
   renderCategories();
   render();
@@ -911,13 +919,14 @@ function render() {
     category: selectedCategory,
     source: $('source').value,
     location: $('location').value,
+    experience: $('experience').value,
     age: $('age').value,
     scope,
     sort: $('sort').value,
   };
   const out = filterJobs(jobs, filters);
   $('count').textContent = out.length + ' lowongan ditemukan';
-  for (const value of ['active', 'closed']) {
+  for (const value of ['active', 'closed', 'all']) {
     const b = $('scope-' + value);
     b.classList.toggle('chosen', scope === value);
     b.setAttribute('aria-pressed', String(scope === value));
@@ -928,6 +937,7 @@ function render() {
     filters.category ||
     filters.source ||
     filters.location ||
+    filters.experience ||
     filters.age
   );
   $('jobs').replaceChildren(...out.slice(0, limit).map(card));
