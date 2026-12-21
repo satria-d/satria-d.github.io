@@ -37,6 +37,11 @@ def canonical(url):
         or any(c.isspace() for c in url)
     ):
         raise ValueError("HTTPS required")
+    # Jooble returns the same id under /jdp and /desc with per-query tracking.
+    if u.hostname == "id.jooble.org":
+        found = re.fullmatch(r"/(?:jdp|desc)/(-?[0-9]{1,24})/?", u.path)
+        if found:
+            return "https://id.jooble.org/desc/" + found[1]
     ignored = {
         "trk",
         "trackingid",
@@ -183,7 +188,7 @@ SENIOR = re.compile(
     r"\b(?:senior|sr|snr|principal|head|director|avp|vp|svp|chief|manager|supervisor|lead|staff engineer|vice president|team leader|kepala|manajer|spv|fellow|fsai|fsa|fia|fcas)\b"
 )
 FELLOW = re.compile(
-    r"\b(?:fellow(?:ship)?|fsai|fsa|fia|fcas|fully qualified actuar\w*|aktuaris bersertifikat)\b"
+    r"\b(?:fellow(?:ship)?|fsai|fsa|fia|fcas|(?:fully|nearly) qualified actuar\w*|aktuaris bersertifikat)\b"
 )
 NEGATIVE = re.compile(
     r"\b(?:not open to|not accepting|no|tidak menerima|tidak terbuka (?:untuk|bagi)) (?:fresh[ -]*grad\w*|recent graduates?|new graduates?|lulusan baru)\b|\b(?:fresh[ -]*grad\w*|lulusan baru) (?:are )?(?:not eligible|not welcome|need not apply|tidak diperkenankan)\b"
@@ -194,6 +199,11 @@ def match(title, description, location):
     title, description, location = (
         clean(x).lower() for x in (title, description, location)
     )
+    if re.search(
+        r"\b(?:project management associate|product management associate|account management associate|wealth management associate)\b",
+        title,
+    ):
+        return None
     if re.search(
         r"\b(?:closed|ditutup|expired|senior manager|sous chef|restaurant crew|barista)\b",
         title,

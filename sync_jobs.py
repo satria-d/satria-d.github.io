@@ -29,7 +29,9 @@ def collect_one(
         if name == alerts.NAME:
             jobs, info = alerts.search(alert_credentials)
         elif name == jooble.NAME:
-            jobs, info = jooble.search(jooble_key)
+            last = prior.get("rotation")
+            rotation = (last+1)%4 if type(last) is int and 0<=last<4 else 0
+            jobs, info = jooble.search(jooble_key, rotation)
         elif name in REMOTE:
             jobs, info = collect_remote(name, old)
         elif feed:
@@ -71,7 +73,7 @@ def collect_one(
     if name == "Jobs Every Hour" and status == "ok":
         info["retryAt"] = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     if name == jooble.NAME and status == "ok":
-        # Eight requests per six-hour window, at most three attempts each.
+        # Eight requests per six-hour window, at most two attempts each.
         info["retryAt"] = (start + timedelta(hours=6)).isoformat()
     return list(accepted.values()), info
 

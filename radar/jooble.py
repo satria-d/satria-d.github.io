@@ -1,25 +1,37 @@
-"""Opt-in Indonesian REST search. The API key must never enter the dataset or logs."""
+"""Regional Jooble REST adapter. Never persist a search URL or credentials."""
 
 import re
+from collections import Counter
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
 from radar.collect import health
-from radar.core import clean, match
+from radar.core import clean, match, sourced_date, today
+from radar.core import key as group_key
 from radar.http_client import Client, FetchError, origin
 
 NAME = "Jooble Indonesia"
-SEARCHES = (
-    ("data analyst, business intelligence, business analyst", "Bandung"),
-    ("management trainee, officer development program, graduate trainee", "Indonesia"),
-    ("actuarial, actuary, aktuaria, aktuaris", "Indonesia"),
-    ("risk management, risk analyst, credit analyst, analis kredit", "Indonesia"),
-    ("data operations, reporting analyst, data analyst", "Jakarta"),
-    ("banking, bank operations, teller", "Bandung"),
-    ("underwriting, insurance analyst, insurance pricing, reserving, actuarial valuation", "Indonesia"),
-    ("treasury, asset liability management, graduate banking, corporate banking, investment banking, ODP", "Indonesia"),
+# One concept per query. Rotate complementary terms, keeping a nationwide base.
+FAMILIES = (
+    ("actuarial", "aktuaris", "actuarial pricing", "aktuaria"),
+    ("underwriting", "insurance analyst", "reserving", "asuransi"),
+    ("banking", "bank operations", "treasury", "corporate banking"),
+    ("management trainee", "officer development program", "graduate program", "ODP"),
+    ("risk analyst", "risk management", "credit risk", "market risk"),
+    ("credit analyst", "analis kredit", "credit reviewer", "credit analyst"),
+    ("data analyst", "business intelligence", "data analyst", "business intelligence"),
+    ("business intelligence", "data analyst", "investment banking", "data analyst"),
 )
+
+
+def searches(rotation=0):
+    index = rotation % 4
+    city = ("Bandung", "Jakarta", "Indonesia", "Bandung")[index]
+    return [
+        (terms[index], city if i == 7 else "Indonesia")
+        for i, terms in enumerate(FAMILIES)
+    ]
 
 
 def listing(row):
@@ -29,16 +41,28 @@ def listing(row):
     ):
         raise ValueError
     url = row["link"]
-    if origin(url) != "id.jooble.org" or urlsplit(url).path.startswith("/api/"):
+    path = urlsplit(url).path
+    listing_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
+    if origin(url) != "id.jooble.org" or not listing_id:
+        raise ValueError
+    if row.get("id") is not None and str(row["id"]) != listing_id[1]:
         raise ValueError
     desc = clean(BeautifulSoup(row["snippet"], "html.parser").get_text(" "))
     if not desc:
         raise ValueError
     fit = match(row["title"], desc, row["location"])
     if fit:
+        updated = sourced_date(row.get("updated"))
+        publisher = row.get("source")
         return dict(
             url=url,
             source=NAME,
+            listingId=listing_id[1],
+            publisher=publisher
+            if isinstance(publisher, str)
+            and re.fullmatch(r"[a-zA-Z0-9.-]{2,100}", publisher)
+            else None,
+            updatedOn=updated if updated and updated <= today().isoformat() else None,
             company=clean(row["company"]),
             title=clean(row["title"]),
             location=clean(row["location"]),
@@ -49,41 +73,58 @@ def listing(row):
         )
 
 
-def search(key):
+def search(key, rotation=0):
     if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,160}", key):
         raise FetchError("configuration")
     endpoint = "https://id.jooble.org/api/" + key
     client = Client(min_interval=3)
     checked = 0
-    results = []
+    results = {}
     problem = None
+    counts = Counter()
     try:
         client.check_policy("https://id.jooble.org/")
-        for keywords, location in SEARCHES:
+        for keywords, location in searches(rotation):
             response = client.get(
                 endpoint,
                 payload={
                     "keywords": keywords,
                     "location": location,
                     "page": 1,
-                    "ResultOnPage": 20,
+                    "ResultOnPage": 40,
                 },
             )
-            if key in response.text:
+            if key.lower() in response.text.lower():
                 raise ValueError
             data = response.json()
-            if not isinstance(data.get("jobs"), list) or key in str(data):
+            if (
+                not isinstance(data.get("jobs"), list)
+                or key.lower() in str(data).lower()
+            ):
                 raise ValueError
+            counts["completed"] += 1
             for row in data["jobs"]:
                 checked += 1
                 try:
                     job = listing(row)
-                    if job and key not in str(job):
-                        results.append(job)
+                    if job and key.lower() not in str(job).lower():
+                        counts["matched"] += 1
+                        results.setdefault(job["listingId"], job)
                 except (ValueError, TypeError, FetchError):
+                    counts["rejected"] += 1
                     problem = FetchError("parse_error")
     except FetchError as err:
         problem = err
     except (ValueError, TypeError, AttributeError, KeyError):
         problem = FetchError("parse_error")
-    return results, health(checked, problem)
+    jobs = list(results.values())
+    return jobs, {
+        **health(checked, problem),
+        "apiRequests": client.api_requests,
+        "completedQueries": counts["completed"],
+        "invalidRows": counts["rejected"],
+        "matchedRows": counts["matched"],
+        "repeatedIds": counts["matched"] - len(jobs),
+        "uniqueJobs": len({group_key(j) for j in jobs}),
+        "rotation": rotation % 4,
+    }

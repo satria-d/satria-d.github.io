@@ -73,6 +73,7 @@ class Client:
         self.policy_failed = False
         self.host = None
         self.next_read = 0
+        self.api_requests = 0
 
     def for_feed(self, url):
         if self.host is None:
@@ -165,6 +166,8 @@ class Client:
                 )
             failure = "unavailable"
             try:
+                if host == "id.jooble.org" and payload is not None:
+                    self.api_requests += 1
                 r = self._read(url, payload)
                 code = r.status_code
                 wait = retry_after(r.headers.get("Retry-After"))
@@ -200,6 +203,7 @@ class Client:
             delay = max(wait, 2**retries + random.uniform(0, 0.5))
             if (
                 host == "jobseveryhour.com"
+                or (host == "id.jooble.org" and (retries >= 1 or code == 429))
                 or retries >= 2
                 or delay > min(8, self.end - time.monotonic())
             ):
