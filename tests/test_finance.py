@@ -269,12 +269,12 @@ class Safety(unittest.TestCase):
             ("Fresh graduate.", "early_career"),
             ("Fresh graduates are welcome; 2 years of experience.", "two_years"),
             ("Fresh graduates are welcome; 1 year of work experience.", "one_year"),
-            ("Not open to fresh graduates.", "early_career"),
-            ("Fresh graduates are welcome; Fellowship of an actuarial body.", "early_career"),
+            ("Not open to fresh graduates.", None),
+            ("Fresh graduates are welcome; Fellowship of an actuarial body.", None),
         ]
         for desc, expected in cases:
             with self.subTest(desc=desc):
-                self.assertEqual(match("Actuarial Analyst", desc, "Jakarta")["experienceSignal"], expected)
+                self.assertEqual((match("Actuarial Analyst", desc, "Jakarta") or {}).get("experienceSignal"), expected)
         base = parse_detail("https://example.org/job", ld())
         urls = [
             {**base, "experienceSignal": signal, "url": base["url"] + str(i), "actuarialCredential": credential}
@@ -290,8 +290,8 @@ class Safety(unittest.TestCase):
             base + " Fellowship of a recognized actuarial professional body.",
             "Jakarta",
         )
-        self.assertTrue(credential["actuarialCredential"])
-        self.assertLess(credential["match"], fit["match"])
+        self.assertIsNone(credential)
+        self.assertIsNotNone(fit)
 
     def test_same_url_changed_summary(self):
         old = parse_detail("https://example.org/job", ld())

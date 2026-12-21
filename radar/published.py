@@ -1,4 +1,4 @@
-"""Stateless, read-only access to Jobs Every Hour's documented search tools."""
+"""Stateless, read-only access to documented public job search tools."""
 
 import json
 import re
@@ -62,7 +62,12 @@ class Published:
 
     def read(self, tool, **args):
         result = self.request("tools/call", dict(name=tool, arguments=args))
-        return result["structuredContent"]
+        if "structuredContent" in result:
+            return result["structuredContent"]
+        content = result.get("content")
+        if not isinstance(content, list) or len(content) != 1:
+            raise ValueError
+        return json.loads(content[0]["text"])
 
 
 NAME = "Jobs Every Hour"
@@ -76,6 +81,9 @@ QUERIES = (
     "banking Jakarta",
     "graduate bank Indonesia",
     "risk analyst Jakarta",
+    "management trainee Indonesia",
+    "corporate banking Jakarta",
+    "investment banking Indonesia",
 )
 INSURER = re.compile(
     r"\b(?:insurance|asuransi|manulife|prudential|allianz|aia|axa|zurich|sun life|chubb|sequis|reinsurance)\b",
@@ -152,7 +160,11 @@ def search():
     candidates = {}
     queues = defaultdict(list)
     try:
-        client = Published(Client(4))
+        raw = Client(4)
+        import time
+
+        raw.end = time.monotonic() + 165
+        client = Published(raw)
         for query in QUERIES:
             rows = client.read("search_jobs", query=query, limit=20)["jobs"]
             if not isinstance(rows, list):
@@ -173,7 +185,7 @@ def search():
             for q in QUERIES
             if i < len(queues[rank, q])
         ]
-        for row in ordered[:14]:
+        for row in ordered[:19]:
             checked += 1
             try:
                 job = detail(row, client.read("get_job", job=row["slug"]))

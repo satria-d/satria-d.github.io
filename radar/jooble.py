@@ -12,13 +12,13 @@ from radar.http_client import Client, FetchError, origin
 NAME = "Jooble Indonesia"
 SEARCHES = (
     ("data analyst, business intelligence, business analyst", "Bandung"),
-    ("management trainee, officer development program", "Indonesia"),
+    ("management trainee, officer development program, graduate trainee", "Indonesia"),
     ("actuarial, actuary, aktuaria, aktuaris", "Indonesia"),
-    ("risk analyst, credit analyst, analis kredit", "Indonesia"),
+    ("risk management, risk analyst, credit analyst, analis kredit", "Indonesia"),
     ("data operations, reporting analyst, data analyst", "Jakarta"),
     ("banking, bank operations, teller", "Bandung"),
-    ("underwriting, insurance pricing, reserving, actuarial valuation", "Indonesia"),
-    ("treasury, asset liability management, graduate banking, ODP", "Indonesia"),
+    ("underwriting, insurance analyst, insurance pricing, reserving, actuarial valuation", "Indonesia"),
+    ("treasury, asset liability management, graduate banking, corporate banking, investment banking, ODP", "Indonesia"),
 )
 
 

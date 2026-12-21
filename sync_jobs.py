@@ -90,6 +90,7 @@ def coverage(updates, statuses, old):
         j
         for j in updates
         if not j.get("closed")
+        and not j.get("actuarialCredential")
         and not j.get("statusChecked")
         and not (j.get("verification") == "snippet" and url_of(j) in closed)
         and (not j.get("deadline") or j["deadline"] >= day)
@@ -97,6 +98,16 @@ def coverage(updates, statuses, old):
 
     def categories(rows):
         return dict(Counter(j.get("category") or "Lainnya" for j in rows.values()))
+
+    def signals(rows):
+        return dict(
+            Counter(
+                "snippet"
+                if j.get("verification") == "snippet"
+                else j.get("experienceSignal") or "unknown"
+                for j in rows.values()
+            )
+        )
 
     unique = {}
     representatives = {}
@@ -106,6 +117,9 @@ def coverage(updates, statuses, old):
         key=lambda j: (
             j.get("verification") == "snippet",
             j.get("experienceEvidence") != "explicit",
+            {"two_years": 0, "one_year": 1, "graduate": 2}.get(
+                j.get("experienceSignal"), 3
+            ),
             not j.get("postedAt"),
         ),
     ):
@@ -125,6 +139,7 @@ def coverage(updates, statuses, old):
         info.update(
             estimatedUnique=len(local),
             categories=categories(local),
+            experience=signals(local),
             activeUrls=len(urls),
             newUrls=len(urls - known),
             exclusive=sum(owners == {info.get("source")} for owners in groups.values()),
@@ -137,6 +152,21 @@ def coverage(updates, statuses, old):
         "newUrls": len(unique.keys() - known),
         "estimatedUnique": len(groups),
         "categories": categories(representatives),
+        "uniqueExperience": signals(representatives),
+        "categoryExperience": {
+            name: signals(
+                {k: j for k, j in representatives.items() if j.get("category") == name}
+            )
+            for name in categories(representatives)
+        },
+        "uniqueDated": sum(bool(j.get("postedAt")) for j in representatives.values()),
+        "uniqueRecent": sum(
+            (today() - timedelta(days=6)).isoformat()
+            <= (j.get("postedAt") or "")
+            <= day
+            and not j.get("postedApprox")
+            for j in representatives.values()
+        ),
         "overlap": len(unique) - len(groups),
         "knownDates": sum(bool(j.get("postedAt")) for j in unique.values()),
         "graduateSignals": sum(
@@ -244,7 +274,7 @@ def gather(
                 block = status
         return results
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         shared = pool.submit(same_host)
         other = list(pool.map(collect, tasks))
         results = shared.result() + other

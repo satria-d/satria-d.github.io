@@ -45,6 +45,8 @@ BOARDS = {
         "https://glints.com/id/explore/data-analyst-fresh-graduate/in-jakarta",
         "https://glints.com/id/find-jobs/loker-management-trainee-program",
         "https://glints.com/id/explore/aktuaria",
+        "https://glints.com/id/site/explore/management-trainee-bandung/in-jawa-barat",
+        "https://glints.com/id/site/explore/management-trainee-atau-graduate-program/in-jawa-barat",
         "https://glints.com/id/site/explore/aktuaria-asuransi/in-dki-jakarta",
         "https://glints.com/id/find-jobs/loker-actuary",
         "https://glints.com/id/site/explore/underwriting/in-dki-jakarta",
@@ -58,8 +60,8 @@ BOARDS = {
     ],
     "Kalibrr": [
         "https://www.kalibrr.id/job-board/te/data-analyst",
-        "https://www.kalibrr.id/c/bfifinance/jobs",
         "https://www.kalibrr.id/job-board/te/actuarial",
+        "https://www.kalibrr.id/job-board/te/management-trainee",
         "https://www.kalibrr.id/job-board/te/credit-analyst",
         "https://www.kalibrr.id/job-board/te/officer-development-program",
     ],
@@ -73,6 +75,10 @@ BOARDS = {
         "https://dealls.com/karir/ifg-life",
         "https://dealls.com/karir/bni-life-insurance",
         "https://dealls.com/karir/allianz-life-indonesia",
+        "https://dealls.com/karir/bank-mega",
+        "https://dealls.com/karir/bank-mega-syariah",
+        "https://dealls.com/karir/pt-toyota-astra-financial-services",
+        "https://dealls.com/karir/pt-asuransi-msig-indonesia",
     ],
     "Danamon": ["https://careers.danamon.co.id/search/"],
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
@@ -269,7 +275,7 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
                     flags=re.I,
                 )[0][:500]
                 experience = re.search(
-                    r"\b(?:min\.?\s*)?(?:fresh ?grad(?:uate)?s?|less than a year|kurang dari (?:setahun|1 tahun)|\d{1,2}\+?(?:\s*[-–]\s*\d+)?\s*(?:years?|tahun)(?: of)?(?: experience)?)\b",
+                    r"\b(?:min\.?\s*)?(?:fresh ?grad(?:uate)?s?|less than a year|kurang dari (?:setahun|1 tahun)|\d{1,2}\+?(?:\s*[-–]\s*\d+)?\s*(?:years?|tahun)(?: of)? (?:experience|pengalaman)|[012]\s*[-–]\s*\d+\s*(?:years?|tahun))\b",
                     header,
                     re.I,
                 )
@@ -359,7 +365,7 @@ def collect_source(name, old, offset, limit=None):
     labels = {}
     summaries = {}
     if name in {"Glints", "Dealls"}:
-        client.end = time.monotonic() + 190
+        client.end = time.monotonic() + 235
     host = origin(boards[0])
     client.check_policy(boards[0])
     candidates = {}
@@ -380,6 +386,9 @@ def collect_source(name, old, offset, limit=None):
         if soup.select_one('iframe[src*="captcha"]') or (
             soup.select_one("input[type=password]") and not soup.select_one("main")
         ):
+            if summaries:
+                problem = FetchError("blocked")
+                break
             raise FetchError("blocked")
         empty = bool(
             re.search(

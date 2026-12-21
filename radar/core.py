@@ -112,7 +112,7 @@ DURATION = re.compile(
     r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
 )
 PROGRAM = re.compile(
-    r"\b(?:odp|bflp|mdp|mt|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
+    r"\b(?:odp|bflp|mdp|mt|gdp|management development programme?|management trainees?|officer development programme?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? programme?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
 )
 INSURANCE = re.compile(
     r"\b(?:insurance|reinsurance|asuransi|reasuransi|aktuar\w*|actuar\w*|mortality|policyholders?|premiums?|premi|ifrs ?17|psak ?117)\b"
@@ -129,7 +129,9 @@ def finance_category(title, description=""):
         title,
     ):
         return None
-    if re.search(r"\b(?:aktuar|actuar)", title):
+    if re.search(r"\b(?:aktuar|actuar)", title) and not re.search(
+        r"\b(?:lecturer|tutor|teacher|recruiter|dosen)\b", title
+    ):
         return "Aktuaria"
     if re.search(r"\b(?:kredit|credit|loan|lending)\b", title) and re.search(
         r"underwrit|risk|risiko|analis|analyst|review|assess|scoring|strategy", title
@@ -140,11 +142,16 @@ def finance_category(title, description=""):
     if TECHNICAL.search(title) and (
         INSURANCE.search(title)
         or re.search(
-            r"\b(?:actuar\w*|aktuar\w*|life insurance|general insurance|asuransi jiwa|reinsurance|reasuransi|insurance products?|produk asuransi|mortality|premiums?|premi|ifrs ?17|psak ?117)\b",
+            r"\b(?:actuar\w*|aktuar\w*|life insurance pricing|pricing (?:of |for )?(?:life|general) insurance|asuransi jiwa|reinsurance|reasuransi|insurance products?|produk asuransi|mortality|premiums?|premi|ifrs ?17|psak ?117)\b",
             description,
         )
     ):
         return "Aktuaria"
+    if re.search(
+        r"\b(?:insurance (?:analyst|operations?|placement|technical|claims?|broking)|analis asuransi|claims? analyst|reasuransi|reinsurance|broking analyst|broker asuransi|general insurance|analis klaim|staf klaim)\b",
+        title,
+    ):
+        return "Asuransi"
     if re.search(
         r"\b(?:analyst|analis|associate|intern|staff|staf|specialist|officer|consultant|konsultan)\b",
         title,
@@ -160,7 +167,7 @@ def finance_category(title, description=""):
         ):
             return "Risk & Kredit"
     if re.search(
-        r"\b(?:alm|asset (?:and )?liabilit(?:y|ies) management|treasury|tresuri|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
+        r"\b(?:corporate banking|investment banking|transaction banking|institutional banking|global banking|consumer banking|banking operations?|analis perbankan|operasional kredit|trade operations?|treasury|alm|asset (?:and )?liabilit(?:y|ies) management|treasury|tresuri|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
         title,
     ):
         return "Perbankan"
@@ -172,6 +179,17 @@ def finance_category(title, description=""):
     return None
 
 
+SENIOR = re.compile(
+    r"\b(?:senior|sr|snr|principal|head|director|avp|vp|svp|chief|manager|supervisor|lead|staff engineer|vice president|team leader|kepala|manajer|spv|fellow|fsai|fsa|fia|fcas)\b"
+)
+FELLOW = re.compile(
+    r"\b(?:fellow(?:ship)?|fsai|fsa|fia|fcas|fully qualified actuar\w*|aktuaris bersertifikat)\b"
+)
+NEGATIVE = re.compile(
+    r"\b(?:not open to|not accepting|no|tidak menerima|tidak terbuka (?:untuk|bagi)) (?:fresh[ -]*grad\w*|recent graduates?|new graduates?|lulusan baru)\b|\b(?:fresh[ -]*grad\w*|lulusan baru) (?:are )?(?:not eligible|not welcome|need not apply|tidak diperkenankan)\b"
+)
+
+
 def match(title, description, location):
     title, description, location = (
         clean(x).lower() for x in (title, description, location)
@@ -181,10 +199,19 @@ def match(title, description, location):
         title,
     ):
         return None
-    if not eligible_location(location) or re.search(
-        r"\b(senior|sr|principal|head|director|vp|chief|manager|supervisor|lead|staff engineer)\b",
-        title,
-    ):
+    if not eligible_location(location) or SENIOR.search(title):
+        return None
+    if (
+        "actuar" in title + description
+        or "aktuar" in title + description
+        or TECHNICAL.search(title)
+        or INSURANCE.search(title)
+    ) and FELLOW.search(description):
+        return None
+    if re.search(
+        r"\b(?:must (?:be (?:an? )?)?(?:currently enrolled|active student)|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
+        description,
+    ) and not re.search(r"fresh[ -]*grad|recent graduate|lulusan baru", description):
         return None
     if re.search(
         r"\b(?:us|uk|eu|canada|australia|india)[ -]only\b|must (?:reside|be (?:based|located)) in (?:the )?(?:us|united states|uk|canada|india|europe|australia)\b",
@@ -195,12 +222,35 @@ def match(title, description, location):
     if re.search(
         r"\b(?:sales|telesales|telemarketing|banking advisor|insurance agent|agen asuransi)\b",
         title,
-    ) and not PROGRAM.search(title):
+    ):
+        return None
+    if re.search(
+        r"\b(?:software|developer|engineer|recruiter|human resources|salesforce|telecollector|collection agent|account executive|marketing|field collector|security guard|bancassurance specialist)\b",
+        title,
+    ):
         return None
     # Normalize only spelled-out durations, never ages or numbered degrees.
     description = re.sub(
         DURATION,
         lambda m: NUMBERS[m[0]],
+        description,
+    )
+    description = re.sub(
+        r"\b(?:satu|one|dua|two|tiga|three|four|empat|five|lima)(?=\s*(?:-|–|to|sampai)\s*\d+\s*(?:years?|tahun))",
+        lambda m: NUMBERS[m[0]],
+        description,
+    )
+    # Keep upper bounds separate from mandatory minimum experience.
+    cap = bool(
+        re.search(
+            r"\b(?:up to|max(?:imum|imal)?\.?|maks(?:imal)?\.?|paling lama|at most)\s*[012]\s*(?:years?|tahun|yrs?|thn)\b",
+            description,
+        )
+    )
+    duration = description
+    description = re.sub(
+        r"\b(?:up to|max(?:imum|imal)?\.?|maks(?:imal)?\.?|paling lama|at most)\s*\d+\s*(?:years?|tahun|yrs?|thn)\b",
+        "",
         description,
     )
     # Read the lower end of a range once. Avoid treating a degree duration,
@@ -222,9 +272,24 @@ def match(title, description, location):
         description,
     ):
         return None
+    exp += re.findall(
+        r"\b(\d{1,2})\s*\+?\s*(?:[-–—]|to|sampai)?\s*(?:\d+\s*)?(?:years?|tahun|yrs?|thn)(?:['’]s?)?\s+(?:of\s+)?(?:prior |professional |relevant |work |working |industry |banking |actuarial |credit |risk |finance |underwriting |insurance |analytical |data |analysis |related ){0,4}(?:experience|pengalaman)\b",
+        description,
+    )
+    exp += re.findall(
+        r"\b(?:pengalaman|berpengalaman|experience)\s+(?:(?:kerja|bekerja|minimal|minimalnya|paling sedikit|min\.?|minimum|at least|selama|of)\s+){0,3}(\d{1,2})\s*(?:sampai|s\.?d\.?|to)\s*\d+\s*(?:years?|tahun|thn)\b",
+        description,
+    )
+    exp += re.findall(
+        r"\b(\d{1,2})\+?\s*(?:years?|tahun|yrs?)\s+(?:of )?(?:working )?(?:in|di bidang|di industri)\s+(?:banking|insurance|credit|finance|risk|actuarial|perbankan|asuransi|kredit)\b",
+        description,
+    )
     if any(int(n) > 2 for n in exp):
         return None
-    entry = bool(
+    if NEGATIVE.search(description) and not any(int(n) > 0 for n in exp):
+        return None
+    description = duration
+    entry = cap or bool(
         re.search(
             r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry.level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
             description + " " + title,
@@ -232,13 +297,13 @@ def match(title, description, location):
     )
     program = PROGRAM.search(title)
     junior = re.search(
-        r"\b(?:credit analyst program|relationship officer program|junior|jr|intern(?:ship)?|magang|trainee|fresh graduate)\b",
+        r"\b(?:credit analyst program|relationship officer program|junior|jr|intern(?:ship)?|apprentice(?:ship)?|pemagangan|magang|trainee|fresh graduate)\b",
         title,
     )
     if not (entry or program or junior or exp):
         return None
     finance = finance_category(title, description)
-    if program:
+    if program and finance != "Aktuaria":
         category = "MT / ODP"
     elif finance:
         category = finance
@@ -259,7 +324,14 @@ def match(title, description, location):
         + (
             5
             if category
-            in {"Aktuaria", "Perbankan", "Underwriting", "Risk & Kredit", "MT / ODP"}
+            in {
+                "Aktuaria",
+                "Asuransi",
+                "Perbankan",
+                "Underwriting",
+                "Risk & Kredit",
+                "MT / ODP",
+            }
             else 0
         )
         + (
@@ -272,11 +344,6 @@ def match(title, description, location):
         )
         + (5 if re.search("bandung|jakarta|remote", location) else 0)
     )
-    specialist = category == "Aktuaria" and bool(
-        re.search(
-            r"\b(?:fellowship|fellow of|fsai|fsa|fia|fellow aktuaris)\b", description
-        )
-    )
     # Explicit acceptance is narrower than the broad early-career matcher.
     # Positive years or professional qualifications override ambiguous graduate hints.
     graduate = bool(
@@ -287,30 +354,38 @@ def match(title, description, location):
             r"|\b(?:no (?:prior |previous |professional )?experience (?:is )?(?:required|necessary)|tanpa pengalaman kerja)\b",
             description,
         )
-    ) and not re.search(
-        r"\b(?:not open to|not accepting|tidak menerima|tidak terbuka (?:untuk|bagi)) "
-        r"(?:fresh[ -]*grad\w*|recent graduates?|new graduates?|lulusan baru)\b",
-        description,
-    )
+        or re.search(
+            r"\b(?:fresh[ -]*grad(?:uate)?s?|lulusan baru) (?:are )?(?:also )?(?:welcome|welcomed|encouraged|dipersilakan|dipersilahkan|dapat mendaftar|boleh melamar)\b|\b0\s*[-–]\s*[12] (?:years?|tahun) (?:of )?(?:work )?experience\b",
+            description,
+        )
+        or re.search(
+            r"\b(?:final.year students?|mahasiswa tingkat akhir) (?:or|atau) (?:fresh[ -]*grad(?:uate)?s?|lulusan baru)\b",
+            description,
+        )
+    ) and not NEGATIVE.search(description)
     years = max(map(int, exp), default=0)
     signal = (
-        "two_years" if years >= 2 else
-        "one_year" if years == 1 else
-        "graduate" if graduate and not specialist else
-        "early_career" if entry or exp else
-        "title_only"
+        "two_years"
+        if years >= 2
+        else "one_year"
+        if years == 1
+        else "graduate"
+        if graduate
+        else "early_career"
+        if entry or exp
+        else "title_only"
     )
     eligibility = {
         "graduate": "Iklan menyatakan menerima lulusan baru atau tanpa pengalaman. Cek syarat lainnya pada sumber.",
         "one_year": "Iklan menyebut pengalaman 1 tahun. Periksa apakah wajib atau diutamakan.",
         "two_years": "Iklan menyebut pengalaman 2 tahun. Periksa apakah wajib atau diutamakan.",
-        "early_career": "Indikasi awal karier; penerimaan lulusan baru belum terkonfirmasi.",
+        "early_career": "Indikasi awal karier. Penerimaan lulusan baru belum terkonfirmasi.",
         "title_only": "Kandidat berdasarkan judul. Periksa syarat program dan pengalaman pada sumber.",
     }[signal]
     return {
-        "actuarialCredential": specialist,
+        "actuarialCredential": False,
         "category": category,
-        "match": score - (15 if specialist else 0),
+        "match": score,
         "eligibility": eligibility,
         "experienceSignal": signal,
         "experienceEvidence": "explicit" if entry or exp else "title",
@@ -399,6 +474,23 @@ def merge(previous, updates, timestamp):
                 if v is not None and (not isinstance(v, str) or v.strip())
             },
         }
+        if (
+            incoming.get("match") is not None
+            and incoming.get("verification") != "snippet"
+            and old.get("statusChecked") is True
+            and not incoming.get("statusChecked")
+        ):
+            row.pop("statusChecked", None)
+        # A refreshed portal timestamp must not make an existing posting look new.
+        if (
+            sourced_date(old.get("postedAt"))
+            and not old.get("postedApprox")
+            and sourced_date(incoming.get("postedAt"))
+            and incoming["postedAt"] > old["postedAt"]
+            and old["postedAt"] <= today().isoformat()
+        ):
+            row["postedAt"] = old["postedAt"]
+            row["postedApprox"] = False
         # Missing dates are never replaced by discovery dates; exact dates beat approximate ones.
         if (
             old.get("postedAt")
@@ -450,7 +542,10 @@ def key(job):
         city,
     ):
         city = "jakarta"
-    return "|".join((company, normalized("title"), city))
+    if city in {"bandung jawa barat", "bandung west java", "bandung bandung"}:
+        city = "bandung"
+    title = re.sub(r"\bprogramme\b", "program", normalized("title"))
+    return "|".join((company, title, city))
 
 
 def deduplicate(jobs):

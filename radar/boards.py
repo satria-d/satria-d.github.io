@@ -11,9 +11,9 @@ from radar.core import PROGRAM, clean, finance_category, match, today
 LIMITS = {
     "LinkedIn": (4, 6),
     "JobStreet": (4, 6),
-    "Glints": (3, 30),
+    "Glints": (3, 44),
     "Kalibrr": (4, 6),
-    "Dealls": (3, 25),
+    "Dealls": (3, 35),
     "Danamon": (3, 10),
     "BCA": (3, 9),
     "Xendit · Karier": (3, 8),
@@ -42,8 +42,8 @@ def balanced(candidates, labels):
         hint = clean(
             labels.get(url, "") + " " + re.sub(r"[-_/]+", " ", urlsplit(url).path)
         ).lower()
-        group = finance_category(hint) or (
-            "MT / ODP" if PROGRAM.search(hint) else "other"
+        group = (
+            "MT / ODP" if PROGRAM.search(hint) else finance_category(hint) or "other"
         )
         if rank == 3 or (group == "other" and rank > 1):
             tail.append(url)
@@ -52,6 +52,7 @@ def balanced(candidates, labels):
     order = (
         "Aktuaria",
         "Underwriting",
+        "Asuransi",
         "Perbankan",
         "Risk & Kredit",
         "MT / ODP",
@@ -60,8 +61,11 @@ def balanced(candidates, labels):
     result = []
     for i in range(max(map(len, queues.values()), default=0)):
         for group in order:
-            if i < len(queues.get(group, ())):
-                result.append(queues[group][i])
+            queue = queues.get(group, ())
+            if group == "MT / ODP" and i > 0:
+                result.extend(queue[2 * i - 1 : 2 * i + 1])
+            elif i < len(queue):
+                result.append(queue[i])
     return result + tail
 
 

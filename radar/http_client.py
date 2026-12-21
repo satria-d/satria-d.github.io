@@ -12,9 +12,9 @@ from protego import Protego
 
 AGENT = "RadarKarier"
 PUBLIC_SEARCH = {
-    "jobseveryhour.com":{"search_jobs","get_job"},
-    "api.fungsi.id":{"search_jobs","get_job"},
-    "lokr.id":{"cari_lowongan","detail_lowongan"},
+    "jobseveryhour.com": {"search_jobs", "get_job"},
+    "api.fungsi.id": {"search_jobs", "get_job"},
+    "lokr.id": {"cari_lowongan", "detail_lowongan"},
 }
 MAX_BYTES = 6_000_000
 
