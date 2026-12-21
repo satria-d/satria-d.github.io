@@ -13,7 +13,6 @@ from radar.boards import (
     balanced,
     detail_url,
     employer_job,
-    job_sitemap,
     priority,
 )
 from radar.cards import cards
@@ -77,7 +76,6 @@ BOARDS = {
     ],
     "Danamon": ["https://careers.danamon.co.id/search/"],
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
-    "BNP Paribas": ["https://www.bnpparibas.co.id/en/jobs/"],
     "Xendit · Karier": ["https://job-boards.greenhouse.io/xendit"],
 }
 CLOSED = re.compile(
@@ -396,12 +394,6 @@ def collect_source(name, old, offset, limit=None):
         for a in soup.select("a[href]"):
             try:
                 u = canonical(urljoin(response.url or board, a["href"]))
-                if (
-                    name == "BNP Paribas"
-                    and re.fullmatch(re.escape(boards[0]) + r"page/[2-5]", u)
-                    and u + "/" not in boards
-                ):
-                    boards.append(u + "/")
                 if origin(u) == host and detail_url(name, u):
                     recognized = True
                     label = a.get_text(" ", strip=True)
@@ -411,10 +403,6 @@ def collect_source(name, old, offset, limit=None):
                     candidates[u] = min(candidates.get(u, 3), rank)
             except (ValueError, FetchError):
                 continue
-        if not recognized and name == "BNP Paribas":
-            for u in job_sitemap(client, board):
-                candidates[u] = priority(u, "")
-                recognized = True
         if not recognized:
             unrecognized.append(board_index)
             problem = problem or FetchError("parse_error")
@@ -466,7 +454,7 @@ def collect_source(name, old, offset, limit=None):
     for url in urls:
         checked += 1
         try:
-            response = client.get(url + "/" if name == "BNP Paribas" else url)
+            response = client.get(url)
             if response.url and canonical(response.url) != url:
                 raise FetchError("parse_error")
             job = parse_detail(

@@ -25,7 +25,6 @@ PATHS = {
     "Danamon": "/job/Jakarta-Danamon-Bankers-Trainee/123/",
     "BCA": "/candidate/id/career/credit-analyst-program",
     "Xendit · Karier": "/xendit/jobs/123",
-    "BNP Paribas": "/en/careers/job-offer/analyst",
 }
 
 

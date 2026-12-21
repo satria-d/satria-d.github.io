@@ -10,7 +10,7 @@ from radar.collect import BOARDS
 from radar.feeds import REMOTE
 from sync_jobs import coverage, gather
 
-PAUSED = frozenset({"LinkedIn", "JobStreet", "Kalibrr", "BNP Paribas", "YubHub"})
+PAUSED = frozenset({"LinkedIn", "JobStreet", "Kalibrr", "YubHub"})
 
 
 def main():

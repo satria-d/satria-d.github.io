@@ -25,7 +25,7 @@ class Diagnostic(unittest.TestCase):
             runpy.run_path("scripts/measure-coverage.py", run_name="__main__")
         old, count, prior, feeds_only = gather.call_args.args
         self.assertEqual((old, count, feeds_only), ([], 0, False))
-        self.assertEqual(set(prior), {"LinkedIn", "JobStreet", "Kalibrr", "BNP Paribas", "YubHub"})
+        self.assertEqual(set(prior), {"LinkedIn", "JobStreet", "Kalibrr", "YubHub"})
         self.assertFalse(gather.call_args.kwargs)
         self.assertNotIn("PRIVATE-MARKER", output.getvalue())
         self.assertNotIn("private content", output.getvalue())

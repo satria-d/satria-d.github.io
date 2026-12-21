@@ -16,7 +16,6 @@ LIMITS = {
     "Dealls": (3, 25),
     "Danamon": (3, 10),
     "BCA": (3, 9),
-    "BNP Paribas": (4, 6),
     "Xendit · Karier": (3, 8),
 }
 PATHS = {
@@ -27,7 +26,6 @@ PATHS = {
     "Dealls": r"/(?:en/)?loker/[^/]+~[^/]+",
     "Danamon": r"/job/[^/]+/\d+",
     "BCA": r"/candidate/id/career/[^/]+",
-    "BNP Paribas": r"/en/(?:jobs|careers/job-offer)/[^/]+",
     "Xendit · Karier": r"/xendit/jobs/\d+",
 }
 
@@ -180,25 +178,8 @@ def danamon(soup):
         return "Bank Danamon", location, clean(detail.get_text(" ", strip=True)), {}
 
 
-def bnpp(soup):
-    if not soup.h1:
-        return
-    title = clean(soup.h1.get_text(" ", strip=True))
-    body = clean(soup.get_text(" ", strip=True)).partition(title)[2]
-    header, marker, description = body.partition("Apply for this job")
-    place = re.search(r"\b(?:[A-Z]{2}-[\w-]+|Indonesia|Jakarta|Bandung)\b", header)
-    if marker and place:
-        return (
-            "BNP Paribas",
-            place[0],
-            clean(description.split("Apply for this job")[0]),
-            {},
-        )
-
-
 def employer_job(name, url, soup):
     parser = {
-        "BNP Paribas": bnpp,
         "Danamon": danamon,
         "BCA": bca,
         "Xendit · Karier": xendit,
@@ -224,50 +205,3 @@ def employer_job(name, url, soup):
         **dates,
         **(match(title, description, location) or {}),
     )
-
-
-def job_sitemap(client, board):
-    """Only read an advertised sitemap and its job index, on the same host."""
-    from defusedxml import ElementTree
-
-    from radar.core import canonical
-    from radar.http_client import FetchError, origin
-
-    def allowed(url):
-        try:
-            return origin(url) == origin(board) and not urlsplit(url).query
-        except (FetchError, ValueError):
-            return False
-
-    def read(url):
-        xml = client.get(url).text
-        try:
-            return ElementTree.fromstring(xml, forbid_dtd=True)
-        except (ElementTree.ParseError, ValueError):
-            raise FetchError("parse_error") from None
-
-    entry = next(
-        (u for u in client.robots.sitemaps if allowed(u) and u.endswith(".xml")), None
-    )
-    if not entry:
-        return []
-    root = read(entry)
-    if root.tag.endswith("sitemapindex"):
-        child = next(
-            (
-                n.text
-                for n in root.findall("./{*}sitemap/{*}loc")
-                if n.text
-                and allowed(n.text)
-                and re.search(r"job[^/]*\.xml$", n.text, re.I)
-            ),
-            None,
-        )
-        if not child:
-            return []
-        root = read(child)
-    return [
-        canonical(n.text)
-        for n in root.findall("./{*}url/{*}loc")
-        if n.text and allowed(n.text) and detail_url("BNP Paribas", n.text)
-    ]

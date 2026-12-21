@@ -8,7 +8,7 @@ from test_pipeline import reply
 
 from radar import alerts, published
 from radar import finance_feeds as feeds
-from radar.boards import balanced, job_sitemap
+from radar.boards import balanced
 from radar.collect import collect_source, parse_detail
 from radar.core import key, match, merge, now
 from radar.http_client import Client, FetchError
@@ -152,39 +152,6 @@ class Finance(unittest.TestCase):
             parse_detail(url, "<button>Ditutup</button>" + html, board="Dealls"),
             {"skip": "inactive"},
         )
-
-    def test_bnp_domestic(self):
-        intro = "<h1>Graduate Programme</h1>Reference123 Graduate "
-        for loc, ok in [("SG-Singapore", False), ("ID-Indonesia", True)]:
-            html = intro + loc + " Apply for this job Recruitment 0-2 years experience"
-            self.assertEqual(
-                bool(
-                    parse_detail(
-                        "https://www.bnpparibas.co.id/en/jobs/graduate",
-                        html,
-                        board="BNP Paribas",
-                    )
-                ),
-                ok,
-            )
-
-    def test_bnp_sitemap_scoped(self):
-        base = "https://www.bnpparibas.co.id/en/jobs/"
-        client = Client()
-        client.robots = Protego.parse("Sitemap: https://www.bnpparibas.co.id/index.xml")
-        index = "<sitemapindex><sitemap><loc>https://other.example/job.xml</loc></sitemap><sitemap><loc>https://www.bnpparibas.co.id/job.xml</loc></sitemap></sitemapindex>"
-        jobs = (
-            "<urlset><url><loc>"
-            + base
-            + "analyst/</loc></url><url><loc>https://other.example/en/jobs/a</loc></url></urlset>"
-        )
-        with patch.object(
-            client, "get", side_effect=[reply(200, index), reply(200, jobs)]
-        ) as call:
-            self.assertEqual(job_sitemap(client, base), [base + "analyst"])
-            self.assertTrue(
-                all("other.example" not in str(c) for c in call.call_args_list)
-            )
 
     def test_kalibrr_no_detail_and_partial_block(self):
         page = '<article><h2><a href="/c/a/jobs/123/act">Junior Actuary</a></h2><a href="/c/a/jobs">Contoh</a><p>Jakarta, Indonesia</p>View Post</article>'
@@ -387,7 +354,7 @@ class Safety(unittest.TestCase):
             "requests.get",
             return_value=reply(301, Location="https://other.example/hidden"),
         ) as request:
-            _, status = collect_one(("BNP Paribas", None), [], 0, {}, now())
+            _, status = collect_one(("JobStreet", None), [], 0, {}, now())
             request.assert_called_once()
         self.assertEqual(
             (status["stage"], status["reason"], status["http"]),
