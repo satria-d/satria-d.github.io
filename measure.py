@@ -29,19 +29,11 @@ try:
     if results:
         slug=results[0] if isinstance(results[0],str) else next((v.split("/job-opening/")[-1] for k,v in results[0].items() if isinstance(v,str) and (k=="slug" or v.startswith("https://lokr.id/job-opening/"))),"")
         arg=next(k for k in tools["detail_lowongan"] if k in ("slug","url","link","lowongan","slug_or_url","slug_atau_url"))
-        if re.fullmatch("[a-z0-9-]{1,260}",slug):
-            detail=read("detail_lowongan",**{arg:slug if "slug" in arg else "https://lokr.id/job-opening/"+slug})
+        from urllib.parse import urlsplit
+        u=urlsplit(results[0]["url"])
+        print("SAMPLE url",u.hostname=="lokr.id",[len(v) for v in u.path.split("/")],u.path.startswith("/job-opening/"),"?" in results[0]["url"],[w for w in ("lalu","hari","jam","menit","2026","kemarin","minggu","bulan") if w in results[0]["diposting"]])
+        if u.hostname=="lokr.id":
+            detail=read("detail_lowongan",**{arg:results[0]["url"]})
             print("SAMPLE detail",str(shape(detail))[:1000])
 except FetchError as err:print("SAMPLE",err.state,err.reason,err.code)
 except Exception as err:print("SAMPLE",type(err).__name__)
-try:
-    client=Published(Client(3),"https://api.fungsi.id/mcp")
-    rows=read("search_jobs",query="risk analyst")["jobs"]
-    if rows:
-        from radar.core import sourced_date
-        row=rows[0]
-        detail=read("get_job",slug=row["slug"])
-        for o in [row,detail]:
-            print("SAMPLE fungsi",len(rows),[s for s in ("active","open","published","available","live","closed") if o["status"]==s],o["url"]=="https://fungsi.id/"+o["slug"],bool(sourced_date(o.get("published"))))
-except FetchError as err:print("SAMPLE fungsi",err.state,err.reason,err.code)
-except Exception as err:print("SAMPLE fungsi",type(err).__name__)
