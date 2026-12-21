@@ -26,7 +26,8 @@ class Finance(unittest.TestCase):
             "Aktuaria",
         )
         for expected, titles in {
-            "MT / ODP": ["Graduate Banking Programme", "MT Finance", "ODP"],
+            "Graduate Programs": ["Graduate Banking Programme"],
+            "MT / ODP": ["MT Finance", "ODP"],
             "Perbankan": [
                 "Treasury Operations",
                 "ALM",
@@ -251,14 +252,20 @@ class Alternatives(unittest.TestCase):
             self.assertFalse(alerts.parse(self.alert(**options))[0])
 
     def test_read_only(self):
-        with patch("imaplib.IMAP4_SSL") as connect:
-            mail = connect.return_value.__enter__.return_value
-            mail.select.return_value = ("OK", [])
-            mail.uid.side_effect = [("OK", [b"1"]), ("OK", [(b"", self.alert())])]
-            rows, s = alerts.search(("test@gmail.com", "a" * 16))
+        import base64
+        grant = {"scope": alerts.READ_ONLY, "access_token":"fixture", "token_type":"Bearer"}
+        creds = ("dedicated@gmail.com","client","secret","refresh")
+        replies = [grant, {"emailAddress":creds[0]}, {"labels":[{"name":"RadarKarier","id":"R"}]},
+                   {"messages":[{"id":"1"}]}, {"id":"1","labelIds":["R"],"raw":base64.urlsafe_b64encode(self.alert()).decode()}]
+        with patch.object(alerts,"request_json",side_effect=replies) as api:
+            rows, s = alerts.search(creds)
             self.assertEqual((len(rows), s["status"]), (1, "ok"))
-            mail.select.assert_called_once_with("RadarKarier", readonly=True)
-            self.assertIn("BODY.PEEK", str(mail.uid.call_args))
+            self.assertEqual(api.call_args_list[3].kwargs["params"]["labelIds"],"R")
+            self.assertEqual(api.call_args.kwargs["params"],{"format":"raw"})
+            self.assertNotIn("fixture",str(rows)+str(s))
+        for bad in [[{**grant,"scope":alerts.READ_ONLY+" other"}], [grant,{"emailAddress":"other@gmail.com"}]]:
+            with patch.object(alerts,"request_json",side_effect=bad), self.assertRaises(FetchError):
+                alerts.search(creds)
 
 
 class Safety(unittest.TestCase):

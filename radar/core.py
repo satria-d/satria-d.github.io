@@ -101,6 +101,10 @@ GLOBAL = re.compile(
 )
 
 
+def excluded_employer(company):
+    return bool(re.search(r"\bbnp[\s.-]*paribas\b", clean(company), re.I))
+
+
 def eligible_location(location):
     return bool(DOMESTIC.search(clean(location)) or GLOBAL.fullmatch(clean(location)))
 
@@ -116,8 +120,15 @@ NUMBERS = {
 DURATION = re.compile(
     r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
 )
+GRADUATE = re.compile(
+    r"\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|programme?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:programme?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate programmes?|future talent|the complete banker)\b"
+)
+ADVISORY = re.compile(
+    r"\b(?:(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
+)
 PROGRAM = re.compile(
-    r"\b(?:odp|bflp|mdp|mt(?! haryono\b)|gdp|management development programme?|management trainees?|officer development programme?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? programme?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders? program|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
+    GRADUATE.pattern
+    + r"|\b(?:odp|bflp|mdp|mt(?! haryono\b)|gdp|management development programme?|management trainees?|officer development programme?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? programme?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders?(?: programme?| batch)|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
 )
 INSURANCE = re.compile(
     r"\b(?:insurance|reinsurance|asuransi|reasuransi|aktuar\w*|actuar\w*|mortality|policyholders?|premiums?|premi|ifrs ?17|psak ?117)\b"
@@ -153,7 +164,7 @@ def finance_category(title, description=""):
     ):
         return "Aktuaria"
     if re.search(
-        r"\b(?:insurance (?:analyst|operations?|placement|technical|claims?|broking)|analis asuransi|claims? analyst|reasuransi|reinsurance|broking analyst|broker asuransi|general insurance|analis klaim|staf klaim)\b",
+        r"\b(?:insurance (?:analyst|operations?|placement|technical|claims?|broking)|analis asuransi|claims? analyst|reasuransi|reinsurance|broking analyst|broker asuransi|general insurance|claim analyst|analis klaim|staf klaim)\b",
         title,
     ):
         return "Asuransi"
@@ -185,7 +196,7 @@ def finance_category(title, description=""):
 
 
 SENIOR = re.compile(
-    r"\b(?:senior|sr|snr|principal|head|director|avp|vp|svp|chief|manager|supervisor|lead|staff engineer|vice president|team leader|kepala|manajer|spv|fellow|fsai|fsa|fia|fcas)\b"
+    r"\b(?:senior|sr|snr|managerial|supervising|leadership team|group leader|principal|head|director|avp|vp|svp|chief|manager|supervisor|lead|staff engineer|vice president|team leader|leader(?!s? program)|kepala|manajer|spv|fellow|fsai|fsa|fia|fcas)\b"
 )
 FELLOW = re.compile(
     r"\b(?:fellow(?:ship)?|fsai|fsa|fia|fcas|(?:fully|nearly) qualified actuar\w*|aktuaris bersertifikat)\b"
@@ -200,7 +211,7 @@ def match(title, description, location):
         clean(x).lower() for x in (title, description, location)
     )
     if re.search(
-        r"\b(?:project management associate|product management associate|account management associate|wealth management associate)\b",
+        r"\b(?:warehouse|fleet management associate|project management associate|product management associate|account management associate|wealth management associate)\b",
         title,
     ):
         return None
@@ -210,6 +221,11 @@ def match(title, description, location):
     ):
         return None
     if not eligible_location(location) or SENIOR.search(title):
+        return None
+    if re.search(
+        r"\b(?:fellow|fsai|fsa|fia|fcas) (?:qualification |certification )?(?:is )?(?:required|mandatory)|\b(?:must be (?:an? )?|wajib )(?:fellow|fsai|fsa|fia|fcas)\b",
+        description,
+    ):
         return None
     if (
         "actuar" in title + description
@@ -319,6 +335,11 @@ def match(title, description, location):
         description,
     ):
         exp.append(str((int(amount[0] or amount[1]) + 11) // 12))
+    if re.search(
+        r"\b(?:must be|looking for|seeking) (?:an? )?(?:active |current )?(?:undergraduate |university )?student\b",
+        description,
+    ) and not re.search(r"(?:or|atau) (?:a )?(?:recent|fresh) grad", description):
+        return None
     if any(int(n) > 2 for n in exp):
         return None
     if NEGATIVE.search(description) and not any(int(n) > 0 for n in exp):
@@ -338,17 +359,21 @@ def match(title, description, location):
     if not (entry or program or junior or exp):
         return None
     finance = finance_category(title, description)
-    if program and finance != "Aktuaria":
+    if GRADUATE.search(title):
+        category = "Graduate Programs"
+    elif program and finance != "Aktuaria":
         category = "MT / ODP"
     elif finance:
         category = finance
+    elif ADVISORY.search(title):
+        category = "Consulting & Advisory"
     elif re.search(
         r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|data operations?|operations? analyst|analyst data|analyst business|business insights|data quality|data management analyst|mis analyst|reporting (?:officer|staff|specialist)|management information system|data (?:processing|support)|analisa data|analitik data|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
         title,
     ):
         category = "Data & BI"
     elif re.search(
-        r"banking|relationship officer program|underwrit|credit operation|financial services|bank operations?|loan processing|credit administration|branch operations?|operasional bank|bank (?:staff|officer)|fund administration|investment analyst|financial planning analyst|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
+        r"banking|finance analyst|analis keuangan|relationship officer program|underwrit|credit operation|financial services|bank operations?|loan processing|credit administration|branch operations?|operasional bank|bank (?:staff|officer)|fund administration|investment analyst|financial planning analyst|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
         title,
     ):
         category = "Perbankan"
@@ -366,6 +391,7 @@ def match(title, description, location):
                 "Underwriting",
                 "Risk & Kredit",
                 "MT / ODP",
+                "Graduate Programs",
             }
             else 0
         )
@@ -417,7 +443,20 @@ def match(title, description, location):
         "early_career": "Indikasi awal karier. Penerimaan lulusan baru belum terkonfirmasi.",
         "title_only": "Kandidat berdasarkan judul. Periksa syarat program dan pengalaman pada sumber.",
     }[signal]
-    score = min(100, score + {"graduate": 5, "title_only": -10}.get(signal, 0))
+    # General skill signals only. Never send a personal profile to a board.
+    skills = sum(
+        bool(re.search(pattern, description))
+        for pattern in (
+            r"\b(?:excel|power query|power bi|dashboard\w*)\b",
+            r"\b(?:reconcil\w*|rekonsiliasi|merchant|cash management)\b",
+            r"\b(?:financial mathematics|matematika keuangan|a10|ujian pai|actuarial exams?)\b",
+        )
+    )
+    score += min(6, 3 * skills) + (3 if "bandung" in location else 0)
+    score += {"graduate": 5, "one_year": -3, "two_years": -6, "title_only": -10}.get(
+        signal, 0
+    )
+    score = min(100, score)
     return {
         "actuarialCredential": False,
         "category": category,
@@ -580,7 +619,19 @@ def key(job):
         city = "jakarta"
     if city in {"bandung jawa barat", "bandung west java", "bandung bandung"}:
         city = "bandung"
-    title = re.sub(r"\bprogramme\b", "program", normalized("title"))
+    # Some portals append the exact office city to the job title.
+    title = normalized("title")
+    suffix = re.search(r"\(([^()]+)\)\s*$", clean(job.get("title")))
+    if (
+        suffix
+        and city == "jakarta"
+        and re.fullmatch(
+            r"(?:kota )?jakarta(?: pusat| selatan| utara| timur| barat)?",
+            suffix[1].lower(),
+        )
+    ):
+        title = clean(re.sub(r"[\W_]+", " ", job["title"][: suffix.start()].lower()))
+    title = re.sub(r"\bprogramme\b", "program", title)
     return "|".join((company, title, city))
 
 

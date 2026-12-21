@@ -57,7 +57,7 @@ json.dump(data,open(p,'w'))
           RADAR_PASSWORD: password,
           RADAR_SEED: marker,
           JOOBLE_ID_KEY: apiMarker,
-          RADAR_ALERT_APP_PASSWORD: mailMarker,
+          RADAR_ALERT_REFRESH_TOKEN: mailMarker,
           TMPDIR: cwd,
         },
       },
@@ -72,7 +72,7 @@ json.dump(data,open(p,'w'))
     ['', randomUUID()],
     ['sys.exit(1)'],
     ["data['unexpected']=os.environ.get('JOOBLE_ID_KEY')"],
-    ["data['unexpected']=os.environ.get('RADAR_ALERT_APP_PASSWORD')"],
+    ["data['unexpected']=os.environ.get('RADAR_ALERT_REFRESH_TOKEN')"],
     ["data['jobs']=[]"],
     ["data['jobs']=[{}]"],
     [

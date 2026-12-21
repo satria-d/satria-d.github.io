@@ -1,13 +1,13 @@
 """Optional dedicated Gmail label. Extract only vacancy fields. Never follow links."""
 
-import imaplib
+import base64
+import json
 import re
-import ssl
-from datetime import UTC, datetime, timedelta
 from email import policy
 from email.parser import BytesParser
 from urllib.parse import urlsplit
 
+import requests
 from bs4 import BeautifulSoup
 
 from radar.collect import health
@@ -194,53 +194,93 @@ def parse(raw):
     return list(rows.values()), recognized
 
 
+READ_ONLY = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/"
+TOKEN = "https://oauth2.googleapis.com/token"
+
+
+def request_json(url, *, form=None, token=None, params=None):
+    """Only fixed Google endpoints. Never echo a response, request or exception."""
+    try:
+        request = requests.post if form else requests.get
+        with request(
+            url, data=form, params=params,
+            headers={"Authorization": "Bearer " + token} if token else {},
+            allow_redirects=False, timeout=(4, 8), stream=True,
+        ) as response:
+            code = response.status_code
+            if code != 200:
+                from radar.http_client import retry_after
+                status = {400: "configuration", 401: "configuration", 403: "blocked", 429: "rate_limited"}
+                raise FetchError(status.get(code, "unavailable"), code, retry_after(response.headers.get("Retry-After")))
+            buf = bytearray()
+            for chunk in response.iter_content(16384):
+                if len(buf) + len(chunk) > MAX_BYTES * 2:
+                    raise FetchError("parse_error")
+                buf.extend(chunk)
+            data = json.loads(buf)
+            if not isinstance(data, dict):
+                raise FetchError("parse_error")
+            return data
+    except requests.Timeout:
+        raise FetchError("timeout") from None
+    except requests.RequestException:
+        raise FetchError("network") from None
+    except (TypeError, ValueError, RecursionError):
+        raise FetchError("parse_error") from None
+
+
 def search(credentials):
-    user, password = credentials
-    if (
-        not user
-        or not re.fullmatch(r"[\w.+-]+@gmail\.com", user, re.I)
-        or not password
-        or not re.fullmatch("[a-zA-Z]{16}", password)
-    ):
+    if len(credentials) != 4 or not all(isinstance(x, str) and x.strip() for x in credentials):
         raise FetchError("configuration")
-    rows = []
+    user, client, secret, refresh = credentials
+    if not re.fullmatch(r"[\w.+-]+@gmail\.com", user, re.I):
+        raise FetchError("configuration")
+    grant = request_json(TOKEN, form={
+        "grant_type": "refresh_token", "client_id": client, "client_secret": secret,
+        "refresh_token": refresh,
+    })
+    token = grant.get("access_token")
+    if (grant.get("scope") != READ_ONLY or not isinstance(token, str) or not token
+        or grant.get("token_type") != "Bearer"):
+        raise FetchError("configuration")
+    if request_json(GMAIL + "profile", token=token).get("emailAddress") != user:
+        raise FetchError("configuration")
+    labels = request_json(GMAIL + "labels", token=token).get("labels")
+    allowed = [x.get("id") for x in labels if isinstance(x,dict) and x.get("name") == "RadarKarier"] if isinstance(labels,list) else []
+    if len(allowed) != 1 or not isinstance(allowed[0],str) or not allowed[0]:
+        raise FetchError("configuration")
+    data = request_json(GMAIL + "messages", token=token, params={
+        "labelIds": allowed[0], "maxResults": 12,
+        "q": f"newer_than:2d smaller:{MAX_BYTES} {{from:linkedin.com from:jobstreet.com from:seek.com.au}}",
+    })
+    messages = data.get("messages", [] if data.get("resultSizeEstimate") == 0 else None)
+    if not isinstance(messages, list):
+        raise FetchError("parse_error")
+    rows = {}
     checked = 0
     problem = None
-    try:
-        with imaplib.IMAP4_SSL(
-            "imap.gmail.com", 993, ssl_context=ssl.create_default_context(), timeout=8
-        ) as mailbox:
-            mailbox.login(user, password)
-            if mailbox.select("RadarKarier", readonly=True)[0] != "OK":
-                raise FetchError("configuration")
-            since = (datetime.now(UTC) - timedelta(days=2)).strftime("%d-%b-%Y")
-            status, ids = mailbox.uid(
-                "SEARCH", None, "SINCE", since, "SMALLER", str(MAX_BYTES)
-            )
-            if status != "OK":
-                raise FetchError("unavailable")
-            for uid in ids[0].split()[-12:]:
-                status, parts = mailbox.uid(
-                    "FETCH", uid, f"(BODY.PEEK[]<0.{MAX_BYTES}>)"
-                )
-                if status != "OK" or not parts or not isinstance(parts[0], tuple):
-                    problem = FetchError("unavailable")
-                    break
-                checked += 1
-                try:
-                    jobs, recognized = parse(parts[0][1])
-                    if not recognized:
-                        problem = FetchError("parse_error")
-                    rows.extend(jobs)
-                except (
-                    ValueError,
-                    LookupError,
-                    AttributeError,
-                    TypeError,
-                    RecursionError,
-                ):
-                    problem = FetchError("parse_error")
-    except (imaplib.IMAP4.error, OSError):
-        problem = FetchError("unavailable")
-    counts = {name: len({j["url"] for j in rows if j["via"] == name}) for name in LINKS}
-    return rows, {**health(checked, problem), "alertLinks": counts}
+    for item in messages[:12]:
+        try:
+            ident = item["id"]
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", ident):
+                raise ValueError
+            message = request_json(GMAIL+"messages/"+ident, token=token, params={"format":"raw"})
+            if message["id"] != ident or not isinstance(message["labelIds"],list) or allowed[0] not in message["labelIds"]:
+                raise ValueError
+            raw = message["raw"]
+            payload = base64.b64decode(raw + "=" * (-len(raw)%4), altchars=b"-_", validate=True)
+            if len(payload) > MAX_BYTES:
+                raise ValueError
+            checked += 1
+            jobs, recognized = parse(payload)
+            if not recognized:
+                problem = FetchError("parse_error")
+            rows.update({j["url"]:j for j in jobs})
+        except FetchError as issue:
+            problem = issue
+            break
+        except (ValueError, KeyError, LookupError, AttributeError, TypeError, RecursionError):
+            problem = FetchError("parse_error")
+    counts = {name: sum(j["via"] == name for j in rows.values()) for name in LINKS}
+    return list(rows.values()), {**health(checked, problem), "alertLinks": counts}

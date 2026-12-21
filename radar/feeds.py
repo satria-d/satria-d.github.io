@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 from defusedxml import ElementTree
 
 from radar import finance_feeds, indonesia, published
-from radar.collect import health
+from radar.collect import collect_feed, health
 from radar.core import clean, eligible_location, match, sourced_date, today, url_of
 from radar.http_client import Client, FetchError, origin
 
@@ -28,6 +28,7 @@ RSS = {
 }
 JOBICY = "https://jobicy.com/api/jobs"
 REMOTE = (
+    "StraitsX · Karier",
     *RSS,
     "Jobicy",
     "Himalayas",
@@ -177,9 +178,11 @@ def rss_row(name, item):
     )
 
 
-def collect_remote(name, old):
+def collect_remote(name, old, rotation=0):
+    if name == "StraitsX · Karier":
+        return collect_feed("straitsx", "StraitsX", True)
     if name in indonesia.ENDPOINTS:
-        return indonesia.search(name)
+        return indonesia.search(name, rotation)
     if name == published.NAME:
         return published.search()
     if name == finance_feeds.YUB:

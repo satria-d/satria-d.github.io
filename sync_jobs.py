@@ -9,7 +9,7 @@ from pathlib import Path
 
 from radar import alerts, jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
-from radar.core import key, merge, now, today, url_of, valid_job
+from radar.core import excluded_employer, key, merge, now, today, url_of, valid_job
 from radar.feeds import LEVER, REMOTE, collect_remote
 from radar.http_client import Client, FetchError
 
@@ -33,13 +33,13 @@ def collect_one(
             rotation = (last+1)%4 if type(last) is int and 0<=last<4 else 0
             jobs, info = jooble.search(jooble_key, rotation)
         elif name in REMOTE:
-            jobs, info = collect_remote(name, old)
+            jobs, info = collect_remote(name, old, offset // 6) if offset else collect_remote(name, old)
         elif feed:
             jobs, info = collect_feed(*feed, client=client)
         else:
             jobs, info = collect_source(name, old, offset)
         info = dict(info)
-        accepted = {url_of(row): row for row in jobs if valid_job(row)}
+        accepted = {url_of(row): row for row in jobs if valid_job(row) and not excluded_employer(row.get("company"))}
         if any(not valid_job(row) for row in jobs) and info["status"] == "ok":
             info["status"] = "parse_error"
     except FetchError as err:
@@ -86,6 +86,7 @@ def coverage(updates, statuses, old):
     ]
     attempted = [s for s in automatic if not s.get("cooldown")]
     known = {url_of(j) for j in old}
+    historical = {key(j) for j in old if valid_job(j)}
     day = today().isoformat()
     closed = {url_of(j) for j in old if url_of(j) and j.get("closed")}
     active = [
@@ -140,6 +141,7 @@ def coverage(updates, statuses, old):
         local = source_groups.get(info.get("source"), {})
         info.update(
             estimatedUnique=len(local),
+            newGroups=len(local.keys() - historical),
             categories=categories(local),
             experience=signals(local),
             activeUrls=len(urls),
@@ -153,6 +155,7 @@ def coverage(updates, statuses, old):
         "activeUrls": len(unique),
         "newUrls": len(unique.keys() - known),
         "estimatedUnique": len(groups),
+        "newGroups": len(groups.keys() - historical),
         "categories": categories(representatives),
         "uniqueExperience": signals(representatives),
         "categoryExperience": {
@@ -339,7 +342,9 @@ if __name__ == "__main__":
     try:
         credentials = (
             os.environ.pop("RADAR_ALERT_USER", ""),
-            os.environ.pop("RADAR_ALERT_APP_PASSWORD", ""),
+            os.environ.pop("RADAR_ALERT_CLIENT_ID", ""),
+            os.environ.pop("RADAR_ALERT_CLIENT_SECRET", ""),
+            os.environ.pop("RADAR_ALERT_REFRESH_TOKEN", ""),
         )
         run(
             args.path,

@@ -430,6 +430,8 @@ function setup() {
       panel.append(el('small', 'Sekitar ' + graduates + ' posisi berbeda menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
     else if (Number.isSafeInteger(c.graduateSignals) && c.graduateSignals >= 0 && c.graduateSignals <= c.activeUrls)
       panel.append(el('small', c.graduateSignals + ' tautan detail menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
+    if (Number.isSafeInteger(c.newGroups) && c.newGroups >= 0)
+      panel.append(el('small', c.newGroups + ' perkiraan posisi baru dibanding riwayat'));
     if (breakdown(c.categories))
       panel.append(
         el('small', 'Estimasi per kategori · ' + breakdown(c.categories)),
@@ -534,6 +536,8 @@ function setup() {
               breakdown(s.categories),
           ),
         );
+      if (!s.cooldown && s.source === 'Kalibrr' && Number.isSafeInteger(s.enriched))
+        info.append(el('small', s.enriched + ' ringkasan dengan deskripsi dari halaman daftar'));
       if (!s.cooldown && s.source === 'Jooble Indonesia') {
         const metrics = [
           [s.apiRequests, 'permintaan API'],
@@ -835,6 +839,8 @@ export function card(j) {
         'verification',
       ),
     );
+  if (j.source === 'Kalibrr' && j.listingGraduate === true)
+    article.append(el('small', 'Kartu sumber menandai terbuka bagi lulusan baru. Periksa kualifikasi lengkap.', 'verification'));
   if (j.source === 'Jooble Indonesia') {
     const metadata = [];
     if (typeof j.publisher === 'string' && /^[a-zA-Z0-9.-]{2,100}$/.test(j.publisher))

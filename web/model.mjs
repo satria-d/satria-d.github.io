@@ -1,5 +1,7 @@
 export const categories = [
   'MT / ODP',
+  'Graduate Programs',
+  'Consulting & Advisory',
   'Aktuaria',
   'Underwriting',
   'Asuransi',
@@ -9,6 +11,8 @@ export const categories = [
 ];
 export const colors = {
   'MT / ODP': 'green',
+  'Graduate Programs': 'teal',
+  'Consulting & Advisory': 'blue',
   Aktuaria: 'purple',
   Underwriting: 'blue',
   Asuransi: 'teal',
@@ -110,6 +114,10 @@ export function normalized(jobs, now = new Date()) {
     ]) {
       j[field] = text(raw[field]);
     }
+    // Reclassify legacy programmes in memory without rewriting archived data.
+    if (['MT / ODP','Aktuaria','Perbankan','Risk & Kredit','Asuransi'].includes(j.category)
+        && /\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|programme?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:programme?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate programmes?|future talent|the complete banker)\b/i.test(identityPart(j.title)))
+      j.category = 'Graduate Programs';
     j.postedAt = calendarDay(raw.postedAt);
     j.deadline = calendarDay(raw.deadline);
     const expires =
@@ -145,7 +153,10 @@ export function normalized(jobs, now = new Date()) {
       )
     )
       region = 'bandung';
-    const title = identityPart(j.title).replace(/\bprogramme\b/g, 'program');
+    const jobTitle = region === 'jakarta'
+      ? j.title.replace(/\((?:kota )?jakarta(?: pusat| selatan| utara| timur| barat)?\)\s*$/i, '')
+      : j.title;
+    const title = identityPart(jobTitle).replace(/\bprogramme\b/g, 'program');
     const k = JSON.stringify([company, title, region]);
     // Separate same-employer requisitions can have identical display text.
     // Group cross-posts for display only, retaining every attributed URL.
@@ -209,6 +220,8 @@ export function normalized(jobs, now = new Date()) {
 function recommended(job) {
   return (
     !job.closed &&
+    !/\bbnp[\s.-]*paribas\b/i.test(job.company || '') &&
+    !/\b(?:senior|sr|principal|director|manager|managerial|supervisor|head|fellow|fsai|fsa|fcas|manajer|kepala)\b/i.test(job.title || '') &&
     job.actuarialCredential !== true &&
     job.statusChecked !== true
   );

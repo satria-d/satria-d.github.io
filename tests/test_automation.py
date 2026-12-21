@@ -17,6 +17,9 @@ from radar.http_client import Client, FetchError
 from sync_jobs import collect_one, coverage
 
 PATHS = {
+    "EY": "/ey/job/Jakarta-Risk-Analyst/100",
+    "Deloitte": "/job/Jakarta-Risk-Analyst/101",
+    "Zurich": "/job/Jakarta-Risk-Analyst/102",
     "JobStreet": "/job/12",
     "LinkedIn": "/jobs/view/data-analyst-123",
     "Glints": "/id/opportunities/jobs/data-analyst/abc",
@@ -62,6 +65,8 @@ class Boards(unittest.TestCase):
                     name, ld()
                 )
                 page = f'<a href="{path}">Analyst</a><a href="https://other.example{path}">foreign</a>'
+                if name in {"EY", "Deloitte", "Zurich"}:
+                    page += "".join(f'<a href="{u}">More</a>' for u in BOARDS[name][1:])
                 if name == "Kalibrr":
                     page = f'<article><h2><a href="{path}">Data Analyst</a></h2><a href="/c/test/jobs">Contoh</a><p>Bandung, Indonesia</p>Open to fresh grads</article>'
                 with patch.object(

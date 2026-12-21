@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 
 from radar.collect import health
-from radar.core import clean, match, sourced_date, today
+from radar.core import clean, excluded_employer, match, sourced_date, today
 from radar.core import key as group_key
 from radar.http_client import Client, FetchError, origin
 
@@ -59,18 +59,27 @@ def listing(row):
     desc = clean(BeautifulSoup(row["snippet"], "html.parser").get_text(" "))
     if not desc:
         raise Incomplete("snippet")
+    if excluded_employer(row["company"]):
+        return None
     fit = match(row["title"], desc, row["location"])
     if fit:
         updated = sourced_date(row.get("updated"))
         publisher = row.get("source")
+        # A publisher domain alone cannot identify an original job URL.
+        publisher = (
+            publisher.lower()
+            if isinstance(publisher, str)
+            and re.fullmatch(
+                r"(?:[a-zA-Z0-9][a-zA-Z0-9-]{0,61}\.)+[a-zA-Z]{2,24}", publisher
+            )
+            and len(publisher) <= 100
+            else None
+        )
         return dict(
             url=url,
             source=NAME,
             listingId=listing_id[1],
-            publisher=publisher
-            if isinstance(publisher, str)
-            and re.fullmatch(r"[a-zA-Z0-9.-]{2,100}", publisher)
-            else None,
+            publisher=publisher,
             updatedOn=updated if updated and updated <= today().isoformat() else None,
             company=clean(row["company"]),
             title=clean(row["title"]),

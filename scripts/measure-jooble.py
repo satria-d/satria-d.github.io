@@ -1,5 +1,6 @@
 """One-shot read-only check of Jooble. No dashboard, archive or raw response output."""
 
+import argparse
 import json
 import logging
 import os
@@ -16,10 +17,20 @@ from sync_jobs import collect_one, coverage
 def main():
     logging.disable(logging.CRITICAL)
     warnings.filterwarnings("ignore")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rotation", type=int, choices=range(4), default=0)
+    rotation = parser.parse_args().rotation
     secret = os.environ.pop("JOOBLE_ID_KEY", "")
     if not secret:
         raise SystemExit("Jooble credential unavailable.")
-    rows, status = collect_one((jooble.NAME, None), [], 0, {}, now(), jooble_key=secret)
+    rows, status = collect_one(
+        (jooble.NAME, None),
+        [],
+        0,
+        {"rotation": (rotation - 1) % 4},
+        now(),
+        jooble_key=secret,
+    )
     counts = coverage(rows, [status], [])
     merged = merge([], rows, now())
     repeat = merge(merged, rows, now())
@@ -51,6 +62,9 @@ def main():
     result = {k: status[k] for k in allowed if k in status}
     result.update(
         publisherCount=len({j["publisher"] for j in rows if j.get("publisher")}),
+        joobleListingURLs=sum(
+            url_of(j).startswith("https://id.jooble.org/desc/") for j in rows
+        ),
         datedUpdates=sum(bool(j.get("updatedOn")) for j in rows),
         stableOnReplay=True,
         estimatedUnique=counts["estimatedUnique"],

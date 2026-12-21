@@ -40,7 +40,9 @@ try {
     HOME: process.env.HOME,
     PYTHONUTF8: '1',
     RADAR_ALERT_USER: process.env.RADAR_ALERT_USER || '',
-    RADAR_ALERT_APP_PASSWORD: process.env.RADAR_ALERT_APP_PASSWORD || '',
+    RADAR_ALERT_CLIENT_ID: process.env.RADAR_ALERT_CLIENT_ID || '',
+    RADAR_ALERT_CLIENT_SECRET: process.env.RADAR_ALERT_CLIENT_SECRET || '',
+    RADAR_ALERT_REFRESH_TOKEN: process.env.RADAR_ALERT_REFRESH_TOKEN || '',
     JOOBLE_ID_KEY: process.env.JOOBLE_ID_KEY || '',
   };
   const run = spawnSync('python', ['sync_jobs.py', '--path', path], {
@@ -54,7 +56,9 @@ try {
     [
       childEnv.JOOBLE_ID_KEY,
       childEnv.RADAR_ALERT_USER,
-      childEnv.RADAR_ALERT_APP_PASSWORD,
+      childEnv.RADAR_ALERT_CLIENT_ID,
+      childEnv.RADAR_ALERT_CLIENT_SECRET,
+      childEnv.RADAR_ALERT_REFRESH_TOKEN,
     ].some((value) => value.length >= 8 && plain.includes(value))
   )
     throw Error();

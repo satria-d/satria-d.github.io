@@ -148,14 +148,14 @@ class Quality(TestCase):
     def test_indonesia_roles(self):
         for role, category in [
             ("BFLP", "MT / ODP"),
-            ("Graduate Banking Programme", "MT / ODP"),
+            ("Graduate Banking Programme", "Graduate Programs"),
             ("Management Development Program", "MT / ODP"),
             ("Investment Banking Analyst", "Perbankan"),
             ("Corporate Banking Analyst", "Perbankan"),
             ("Operasional Perbankan", "Perbankan"),
             ("Analis Asuransi", "Asuransi"),
             ("Analis Risiko", "Risk & Kredit"),
-            ("Risk & Broking Graduate Analyst", "MT / ODP"),
+            ("Risk & Broking Graduate Analyst", "Graduate Programs"),
             ("Staf Cadangan Teknis Asuransi", "Aktuaria"),
         ]:
             with self.subTest(role=role):

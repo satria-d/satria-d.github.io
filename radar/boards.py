@@ -1,14 +1,31 @@
 """Source-specific rules for public HTML only. No sessions, forms or internal endpoints."""
 
 import re
-from datetime import date
+from datetime import date, datetime
 from urllib.parse import urlsplit
 
-from radar.core import PROGRAM, clean, finance_category, match, today
+from radar.core import (
+    ADVISORY,
+    GRADUATE,
+    PROGRAM,
+    SENIOR,
+    clean,
+    finance_category,
+    match,
+    today,
+)
+
+# Public search pages only. Each employer has an independent host and budget.
+CAREERS = {
+    "EY": ("https://careers.ey.com/ey/search/", 4),
+    "Deloitte": ("https://jobs.sea.deloitte.com/search/", 5),
+    "Zurich": ("https://www.careers.zurich.com/search/", 1),
+}
 
 # Minimum seconds between requests, maximum details per run.
 # Local ceilings. Never replace stricter site directives or Retry-After.
 LIMITS = {
+    **{name: (4, 9) for name in CAREERS},
     "LinkedIn": (4, 6),
     "JobStreet": (4, 6),
     "Glints": (3, 44),
@@ -19,6 +36,9 @@ LIMITS = {
     "Xendit · Karier": (3, 8),
 }
 PATHS = {
+    "EY": r"/ey/job/Jakarta-[^/]+/\d+",
+    "Deloitte": r"/job/Jakarta-[^/]+/\d+",
+    "Zurich": r"/job/Jakarta-[^/]+/\d+",
     "JobStreet": r"/(?:id/)?job/\d+",
     "LinkedIn": r"/jobs/view/[^/]+",
     "Glints": r"/(?:id|sg|vn|my)/(?:en/)?opportunities/(?:jobs|s)/[^/]+/[^/]+",
@@ -43,7 +63,7 @@ def balanced(candidates, labels):
             labels.get(url, "") + " " + re.sub(r"[-_/]+", " ", urlsplit(url).path)
         ).lower()
         group = (
-            "MT / ODP" if PROGRAM.search(hint) else finance_category(hint) or "other"
+            "Graduate Programs" if GRADUATE.search(hint) else "MT / ODP" if PROGRAM.search(hint) else finance_category(hint) or "other"
         )
         if rank == 3 or (group == "other" and rank > 1):
             tail.append(url)
@@ -55,6 +75,7 @@ def balanced(candidates, labels):
         "Asuransi",
         "Perbankan",
         "Risk & Kredit",
+        "Graduate Programs",
         "MT / ODP",
         "other",
     )
@@ -73,6 +94,10 @@ def priority(url, label):
     hint = clean(label + " " + urlsplit(url).path.replace("-", " ")).lower()
     if re.search(r"\b(?:senior|director|manager|head|lead|supervisor)\b", hint):
         return 3
+    if GRADUATE.search(hint):
+        return -1
+    if ADVISORY.search(hint):
+        return 1
     if re.search(
         r"aktuar|actuar|analis kredit|credit analyst|risk analyst|banking|teller bank|bank teller|underwriting",
         hint,
@@ -182,15 +207,50 @@ def danamon(soup):
         return "Bank Danamon", location, clean(detail.get_text(" ", strip=True)), {}
 
 
+def career_priority(label):
+    title = clean(re.sub(r"[-–—/&]+", " ", label)).lower()
+    if SENIOR.search(title) or re.search(r"\b(?:tax|experienced|medical|doctor|erp|sap|technical consultant)\b", title):
+        return None
+    if PROGRAM.search(title) or finance_category(title):
+        return -1
+    if ADVISORY.search(title) or re.search(r"\b(?:data analytics|data analyst|business intelligence|business analyst|analyst|reporting|junior consultant)\b", title):
+        return 1
+
+
+def public_career(name, soup):
+    # SuccessFactors renders the job independently from suggested jobs and navigation.
+    desc = soup.select_one('[itemprop="description"],.jobdescription')
+    city = soup.select_one('[data-careersite-propertyid="city"],[itemprop="addressLocality"],.jobGeoLocation,.jobLocation')
+    if not city:
+        city = soup.select_one('[itemprop="jobLocation"] [itemprop="streetAddress"],meta[itemprop="streetAddress"]')
+    if not desc or not city or not soup.select_one('a.apply[href],a[href*="/apply/"]'):
+        return
+    dates = {}
+    stamp = soup.select_one('[data-careersite-propertyid="date"]')
+    if stamp:
+        try:
+            day = datetime.strptime(clean(stamp.get_text()), "%b %d, %Y").date()
+        except ValueError:
+            day = None
+        if day and day > today():
+            return
+        if day:
+            dates["postedAt"] = day.isoformat()
+    return name, clean(city.get("content") or city.get_text(" ", strip=True)), clean(desc.get_text(" ", strip=True)), dates
+
+
 def employer_job(name, url, soup):
     parser = {
         "Danamon": danamon,
         "BCA": bca,
         "Xendit · Karier": xendit,
     }.get(name)
-    if not parser:
+    if name in CAREERS:
+        result = public_career(name, soup)
+    elif parser:
+        result = parser(soup)
+    else:
         return
-    result = parser(soup)
     if not result or not soup.h1:
         return
     company, location, description, dates = result
