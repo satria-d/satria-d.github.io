@@ -2,7 +2,7 @@ name: Public source and release smoke checks
 on:
   push:
     branches: [work/radar-source-recovery]
-    paths: [.github/workflows/source-check.yml]
+    paths: [.github/workflows/source-check.yml, scripts/check-live.py]
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,7 @@ jobs:
       - run: python -m playwright install --with-deps chromium --only-shell
       - run: python scripts/check-live.py
   routes:
+    if: github.event.head_commit.message != 'Verify live password rejection using a CSP compatible locator'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

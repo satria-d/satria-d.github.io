@@ -25,7 +25,7 @@ def check(browser, width):
     # A random local input tests the Web Crypto failure path without a login request.
     page.fill("#password", secrets.token_urlsafe(26))
     page.click("#submit")
-    page.wait_for_function("document.querySelector('#message').textContent.includes('Password tidak cocok')")
+    page.locator("#message").filter(has_text="Password tidak cocok").wait_for(state="visible")
     data = responses[BASE + "data.enc.json"]
     assert data.status == 200 and data.body() == Path("web/data.enc.json").read_bytes()
     assert not page.input_value("#password") and not page.is_visible("#dashboard")
