@@ -39,6 +39,7 @@ test('encrypted boundary survives interruption, bad credentials, truncation and 
 assert 'RADAR_PASSWORD' not in os.environ and 'RADAR_SEED' not in os.environ
 p=sys.argv[-1]
 data=json.load(open(p))
+data['coverage']={'activeUrls':data['jobs'][0]['title']}
 print(data['jobs'][0]['title'])
 print(os.environ.get('JOOBLE_ID_KEY',''))
 data['sources']=[{'status':'unavailable','found':0}]
@@ -66,6 +67,8 @@ json.dump(data,open(p,'w'))
       assert.ok(!(result.stdout + result.stderr).includes(secret));
     assert.deepEqual((await readdir(cwd)).sort(), ['sync_jobs.py', 'web']);
     assert.deepEqual(await readdir(join(cwd, 'web')), ['data.enc.json']);
+    if (result.status === 0)
+      assert.match(result.stdout, /SYNC_COUNTS .*"jooble":/);
     return result.status;
   }
   for (const [code, password] of [

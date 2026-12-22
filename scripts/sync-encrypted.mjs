@@ -120,6 +120,16 @@ try {
   ).length;
   if (failed)
     console.warn('::warning::Automatic sources needing attention: ' + failed);
+  // Only bounded numeric counters from this run. No records or free text.
+  const stats = (row, fields) => Object.fromEntries(fields.flatMap(k =>
+    Number.isSafeInteger(row?.[k]) && row[k] >= 0 ? [[k, row[k]]] : []));
+  const jooble = data.sources.find(s => s.source === 'Jooble Indonesia' && !s.cooldown);
+  console.log('SYNC_COUNTS ' + JSON.stringify({
+    ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
+      'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals']),
+    jooble: stats(jooble, ['apiRequests', 'completedQueries', 'checked', 'matchedRows',
+      'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive']),
+  }));
   console.log('Sync complete. Encrypted history checked.');
 } catch {
   console.error(

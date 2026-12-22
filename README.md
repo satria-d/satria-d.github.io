@@ -20,7 +20,7 @@ The scheduled collector supports public HTML boards, Bank Mandiri, EY, Zurich, D
 
 Robots rules and access denials stop collection. The dashboard retains history and marks unconfirmed sources. A failed request or missing result cannot close a vacancy. Only confirmed status or an explicit source deadline can archive a listing. Legacy encrypted snapshots can still display old source settings until a successful sync with the new code.
 
-Health information and retry windows stay inside the encrypted snapshot. On a total outage only metadata changes. If every source is on cooldown the encrypted file stays unchanged. Code pushes reuse the committed snapshot. Scheduled and manual main runs can refresh it. Pull requests run checks only.
+Health information and retry windows stay inside the encrypted snapshot. On a total outage only metadata changes. If every source is on cooldown the encrypted file stays unchanged. Ordinary code pushes reuse the committed snapshot. Start a release merge message with `[radar-sync] ` to request a full sync before publication. Only numeric coverage and Jooble counters enter the public run log. Scheduled and manual main runs can refresh it. Pull requests run checks only.
 
 ## Checks
 

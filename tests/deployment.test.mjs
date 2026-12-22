@@ -118,14 +118,14 @@ test('offline Pages packaging and data commit use only the checked snapshot and 
     .split('run: |')[1]
     .split('\n      - uses:')[0];
   assert.ok(script.includes('HEAD:refs/heads/main'));
-  const run = (event) =>
+  const run = (event, release = "false") =>
     spawnSync(
       'bash',
       [
         '-c',
         script.replace('HEAD:refs/heads/main', 'HEAD:refs/heads/simulation'),
       ],
-      { cwd, env: { ...env, GITHUB_EVENT_NAME: event } },
+      { cwd, env: { ...env, GITHUB_EVENT_NAME: event, RELEASE_SYNC: release } },
     ).status;
   assert.equal(run('push'), 0);
   assert.equal(git('rev-parse', 'HEAD'), original);
@@ -139,7 +139,8 @@ test('offline Pages packaging and data commit use only the checked snapshot and 
   assert.notEqual(run('push'), 0);
   git('restore', '--staged', 'web/data.enc.json');
   await writeFile(join(cwd, 'other'), 'ignored');
-  assert.equal(run('schedule'), 0);
+  assert.ok(prepare.includes("startsWith(github.event.head_commit.message, '[radar-sync] ')"));
+  assert.equal(run('push', 'true'), 0);
   const revision = git('rev-parse', 'HEAD');
   assert.notEqual(revision, original);
   assert.equal(

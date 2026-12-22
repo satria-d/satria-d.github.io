@@ -37,6 +37,9 @@ jobs:
       - run: python tests/browser.py
   prepare:
     needs: verify
+    env:
+      # Explicit opt-in on a release merge. Ordinary code pushes reuse the snapshot.
+      RELEASE_SYNC: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[radar-sync] ') }}
     outputs:
       artifact_id: ${{ steps.artifact.outputs.artifact_id }}
       revision: ${{ steps.save.outputs.revision }}
@@ -68,7 +71,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
 
       - name: Collect and encrypt (when password is configured)
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || env.RELEASE_SYNC == 'true'
         env:
           RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
           RADAR_ALERT_USER: ${{ secrets.RADAR_ALERT_USER }}
@@ -94,7 +97,7 @@ jobs:
           git diff --cached --quiet
           git add -- web/data.enc.json
           if ! git diff --cached --quiet; then
-            test "${GITHUB_EVENT_NAME}" != push
+            test "${GITHUB_EVENT_NAME}" != push || test "${RELEASE_SYNC:-false}" = true
             git -c user.name=radar-karier-bot -c user.email=radar-karier-bot@users.noreply.github.com commit -m 'data: encrypted career sync'
             git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
           fi
