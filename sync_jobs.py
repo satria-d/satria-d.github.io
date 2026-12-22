@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from radar import alerts, indonesia, jooble
+from radar import alerts, employers, indonesia, jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
 from radar.core import excluded_employer, key, merge, now, today, url_of, valid_job
 from radar.feeds import LEVER, REMOTE, collect_remote
@@ -33,7 +33,9 @@ def collect_one(
             rotation = (last + 1) % 4 if type(last) is int and 0 <= last < 4 else 0
             jobs, info = jooble.search(jooble_key, rotation)
         elif name in REMOTE:
-            if name in indonesia.ENDPOINTS:
+            if name in employers.WORKABLE:
+                jobs, info = collect_remote(name, old, client=client)
+            elif name in indonesia.ENDPOINTS:
                 last = prior.get("rotation")
                 index = (last + 1) % 4 if type(last) is int else 0
                 jobs, info = collect_remote(name, old, index)
@@ -220,7 +222,10 @@ def gather(
     at = at or now()
     lever = [(company + " · Karier", (slug, company)) for slug, company in LEVER]
     # Start the long queues early. Every queue has its own host and rate limit.
-    tasks = [(name, None) for name in reversed(REMOTE)]
+    workable = [(name, None) for name in employers.WORKABLE]
+    tasks = [
+        (name, None) for name in reversed(REMOTE) if name not in employers.WORKABLE
+    ]
     if alert_credentials:
         tasks.append((alerts.NAME, None))
     if jooble_key:
@@ -240,13 +245,13 @@ def gather(
             alert_credentials,
         )
 
-    def same_host():
-        # All Lever tenants share a host. Serialize them and carry host-wide
+    def same_host(tenants, interval):
+        # Each group of tenants shares a host. Serialize them and carry host-wide
         # denials across both remaining tenants and subsequent runs.
-        client = Client()
+        client = Client(interval)
         results = []
         block = None
-        for name, _ in lever:
+        for name, _ in tenants:
             previous_status = prior.get(name, {})
             if not previous_status.get("hostPause"):
                 continue
@@ -258,7 +263,7 @@ def gather(
                     break
             except (KeyError, ValueError, TypeError):
                 continue
-        for task in lever:
+        for task in tenants:
             name = task[0]
             if block:
                 results.append(
@@ -292,9 +297,10 @@ def gather(
         return results
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        shared = pool.submit(same_host)
+        shared = pool.submit(same_host, lever, 1)
+        widget = pool.submit(same_host, workable, 4)
         other = list(pool.map(collect, tasks))
-        results = shared.result() + other
+        results = shared.result() + widget.result() + other
     return results
 
 

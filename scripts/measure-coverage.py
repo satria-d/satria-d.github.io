@@ -6,8 +6,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from radar import employers
 from radar.collect import BOARDS
-from radar.feeds import REMOTE
+from radar.feeds import LEVER, REMOTE
 from sync_jobs import coverage, gather
 
 PAUSED = frozenset({"LinkedIn", "JobStreet", "Kalibrr", "YubHub", "Glints", "Jobs Every Hour"})
@@ -18,10 +19,18 @@ def main():
     parser.add_argument("--skip", action="append", default=[], choices=sorted(set(BOARDS) | set(REMOTE)))
     parser.add_argument("--include-paused", action="append", default=[], choices=sorted(PAUSED),
                         help="Only after confirming authorization and the retry window has elapsed.")
+    parser.add_argument("--employer-check", action="store_true",
+        help="Only the standalone insurer and Workable accounts. Optional Kalibrr listing check.")
     args = parser.parse_args()
     # The sample has no production history. Default to the known paused sources,
     # and require an explicit opt-in before attempting a previously paused host.
     skipped = (PAUSED - set(args.include_paused)) | set(args.skip)
+    if args.employer_check:
+        available = set(BOARDS) | set(REMOTE) | {company + " · Karier" for _,company in LEVER}
+        allowed = {employers.ALLIANZ,*employers.WORKABLE}
+        if "Kalibrr" in args.include_paused:
+            allowed.add("Kalibrr")
+        skipped |= available - allowed
     prior = {
         name: {
             "source": name,
@@ -42,7 +51,7 @@ def main():
     print("DIAGNOSTIC", json.dumps({
         "history": "empty (no production data)",
         "coverage": report,
-        "sources": [{k: s[k] for k in metrics if k in s} for s in statuses],
+        "sources": [{k: s[k] for k in metrics if k in s} for s in statuses if not args.employer_check or not s.get("cooldown")],
     }, ensure_ascii=False, sort_keys=True))
     if report["successful"] == 0:
         raise SystemExit("No successful detailed source in this sample.")

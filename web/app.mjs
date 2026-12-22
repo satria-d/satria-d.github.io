@@ -539,6 +539,11 @@ function setup() {
       if (!s.cooldown && s.source === 'Kalibrr' && Number.isSafeInteger(s.enriched))
         info.append(el('small', s.enriched + ' ringkasan dengan deskripsi dari halaman daftar'));
       if (!s.cooldown && s.source === 'Jooble Indonesia') {
+        for (const board of ['JobStreet', 'LinkedIn', 'Kalibrr']) {
+          const count = s.viaPublisher?.[board];
+          if (Number.isSafeInteger(count) && count > 0)
+            info.append(el('small', count + ' posisi via Jooble · penerbit ' + board));
+        }
         const metrics = [
           [s.apiRequests, 'permintaan API'],
           [s.invalidRows, 'iklan dilewati'],
@@ -844,6 +849,8 @@ export function card(j) {
     );
   if (j.source === 'Kalibrr' && j.listingGraduate === true)
     article.append(el('small', 'Kartu sumber menandai terbuka bagi lulusan baru. Periksa kualifikasi lengkap.', 'verification'));
+  else if (j.source === 'Kalibrr' && j.listingEntry === true)
+    article.append(el('small', 'Level pemula di kartu sumber. Penerimaan lulusan baru belum dipastikan.', 'verification'));
   if (j.source === 'Jooble Indonesia') {
     const metadata = [];
     if (typeof j.publisher === 'string' && /^[a-zA-Z0-9.-]{2,100}$/.test(j.publisher))

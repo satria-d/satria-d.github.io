@@ -236,10 +236,10 @@ def match(title, description, location):
         return None
     # Portal tags like "Min. Fresh Grad" can precede a student-only requirement.
     if re.search(
-        r"\b(?:currently enrolled in|must (?:be (?:an? )?)?(?:currently enrolled|active student)|min(?:imum)?\.? university student|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
+        r"\b(?:currently enrolled in|currently studying (?:in |towards? |for )|sedang menempuh (?:pendidikan|studi)|must (?:be (?:an? )?)?(?:currently enrolled|active student)|min(?:imum)?\.? university student|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
         description,
     ) and not re.search(
-        r"\b(?:or|atau|and|dan|maupun) (?:an? )?(?:fresh[ -]*grad|recent graduate|lulusan baru)"
+        r"\b(?:or|atau|and|dan|maupun) (?:an? )?(?:fresh[ -]*grad|recent graduate|lulusan baru|recently completed)"
         r"|\b(?:fresh[ -]*grad\w*|recent graduates?|lulusan baru) (?:or|atau|are welcome|welcome|dipersilakan)\b",
         description,
     ):
@@ -274,6 +274,12 @@ def match(title, description, location):
     description = re.sub(
         r"\b(?:satu|one|dua|two|tiga|three|four|empat|five|lima)(?=\s*(?:-|–|to|sampai)\s*\d+\s*(?:years?|tahun))",
         lambda m: NUMBERS[m[0]],
+        description,
+    )
+    # "Less than one year" is a cap, not a request for one full year.
+    description = re.sub(
+        r"\b(?:less than 1 year|kurang dari 1 tahun)(?= (?:of )?(?:work |working )?(?:experience|pengalaman))",
+        "up to 1 year",
         description,
     )
     # Keep upper bounds separate from mandatory minimum experience.
@@ -377,6 +383,28 @@ def match(title, description, location):
         category = "MT / ODP"
     elif finance:
         category = finance
+    elif re.search(
+        r"\b(?:agcn|broking) intern\b|\bintern (?:agcn|broking)\b", title
+    ) and INSURANCE.search(description):
+        category = "Asuransi"
+    elif re.search(
+        r"\b(?:operations? strategist analyst|market operations?)\b", title
+    ) and re.search(
+        r"credit|collection|lending|banking|treasury|derivative", description
+    ):
+        category = "Perbankan"
+    elif re.search(
+        r"\bclaims? support (?:intern|analyst|officer)\b", title
+    ) and INSURANCE.search(description):
+        category = "Asuransi"
+    elif re.search(
+        r"\b(?:operations? performance management|data intern|data visualization|data officer)\b",
+        title,
+    ) and re.search(
+        r"dashboard|data analy|data science|sql|visualisation|visualization",
+        description,
+    ):
+        category = "Data & BI"
     elif ADVISORY.search(title):
         category = "Consulting & Advisory"
     elif re.search(
@@ -429,6 +457,10 @@ def match(title, description, location):
         )
         or re.search(
             r"\b(?:fresh[ -]*grad(?:uate)?s?|lulusan baru) (?:are )?(?:also )?(?:welcome|welcomed|encouraged|dipersilakan|dipersilahkan|dapat mendaftar|boleh melamar)\b|\b0\s*[-–]\s*[12] (?:years?|tahun) (?:of )?(?:work )?experience\b",
+            description,
+        )
+        or re.search(
+            r"\b(?:ideal for fresh graduates?|student or recent graduate|currently pursuing or recently completed a degree|fresh graduates? or (?:individuals|candidates) with (?:less than|up to) [12] years?)\b",
             description,
         )
         or re.search(
@@ -627,6 +659,8 @@ def key(job):
     location = normalized("location")
     if location == "indonesia kota tidak disebut":
         location = "indonesia"
+    if company == "funding societies modalku group":
+        company = "funding societies"
     if company == "straitsx fazz group":
         company = "straitsx"
     city = re.sub(

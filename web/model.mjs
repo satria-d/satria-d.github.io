@@ -138,6 +138,7 @@ export function normalized(jobs, now = new Date()) {
     const company =
       identityPart(j.company)
         .replace(/^straitsx fazz group$/, "straitsx")
+        .replace(/^funding societies modalku group$/, 'funding societies')
         .replace(/^pt /, '')
         .replace(/(?: (?:persero|tbk|ltd|limited))+$/, '') || j.company;
     let region = identityPart(j.location)

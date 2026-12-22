@@ -95,6 +95,11 @@ def rank(title, company):
         r"\b(?:sales|marketing|engineer|agent|collector|telesales|developer)\b", title
     ):
         return
+    if re.search(
+        r"\b(?:agcn|operations? strategist analyst|market operations?|data intern)\b",
+        title,
+    ):
+        return 1
     category = finance_category(title, company.lower())
     if category == "Aktuaria" or re.search(
         r"\b(?:reserving|valuasi aktuaria)\b", title
@@ -180,30 +185,59 @@ def search(name, rotation=0):
             # Rotate sector and employer searches to reach beyond the first ten
             # national results. These terms discover new listings, never seed IDs.
             queries = [
-                "actuarial",
-                "credit risk",
-                "business intelligence",
+                "credit analyst",
+                "complete banker",
+                "global market operations",
+                "data analyst",
+                "future leaders",
                 "management trainee",
-                "banking",
+                "AGCN",
+                "operation strategist",
+                "actuarial",
                 "insurance",
-                "finance analyst",
+                "business intelligence",
+                "credit risk",
+                "analis kredit",
+                "data analyst intern",
+                "banking",
+                "consulting",
+                "actuarial pricing",
                 "graduate program",
+                "officer development",
+                "underwriting",
+                "finance analyst",
+                "treasury",
+                "graduate analyst",
+                "risk management",
+            ]
+        elif name == LOKR and rotation % 4 == 3:
+            # A separate employer pass prevents a nationwide query from
+            # exhausting the detail budget before local listings are reached.
+            queries = [
                 "BRI Finance",
                 "SeaBank",
                 "CIMB Niaga",
-                "Mandiri Tunas Finance",
-                "WOM Finance",
-                "MUFG",
-                "BFI Finance",
+                "NoLimit",
                 "Aon",
+                "MUFG",
+                "Mandiri Tunas Finance",
+                "Seven Retail",
+                "WOM Finance",
                 "Shopee",
-                "data analyst intern",
-                "consulting",
-                "risk management",
+                "Cermati",
+                "BFI Finance",
+                "actuarial",
+                "insurance analyst",
+                "aktuaria",
                 "underwriting",
-                "business analyst",
-                "corporate banking",
+                "consulting",
+                "credit risk",
+                "graduate analyst",
+                "data analyst",
+                "management trainee",
                 "officer development",
+                "business analyst",
+                "treasury",
             ]
         elif rotation % 2 and len(queries) == 24:
             queries[8:] = [
@@ -224,6 +258,10 @@ def search(name, rotation=0):
                 "teller",
                 "advisory",
             ]
+        # Leave room for network latency after the mandatory 4s interval.
+        # Rotate instead of timing out on the same tail of a batch every cycle.
+        if len(queries) == 24:
+            limit = 36 if name == LOKR else 16
         for start in range(0, len(queries), 4):
             for query in queries[start : start + 4]:
                 try:
