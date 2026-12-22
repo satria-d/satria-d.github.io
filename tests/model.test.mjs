@@ -328,3 +328,14 @@ test('Equivalent location suffix and StraitsX alias prefer a direct verified lin
   assert.equal(rows[0].experienceSignal,'two_years');
   assert.equal(normalized([job,{...direct,title:'Banking Operations Intern (Treasury)'}],now).length,2);
 });
+
+test('Workable employer aliases preserve direct posting and aggregator links', () => {
+  const base = { title: 'Treasury Support', location: 'West Jakarta', verification: 'verified', match: 90 };
+  const rows = normalized([
+    { ...base, company: 'Funding Societies', source: 'Fungsi.id', url: 'https://fungsi.id/treasury' },
+    { ...base, company: 'Funding Societies | Modalku Group', source: 'Funding Societies · Karier', url: 'https://apply.workable.com/j/EXAMPLE1' },
+  ], now);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, 'Funding Societies · Karier');
+  assert.equal(rows[0].links.length, 2);
+});

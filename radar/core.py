@@ -249,7 +249,7 @@ def match(title, description, location):
         description,
     ):
         return None
-    title = clean(re.sub(r"[-–—/&]+", " ", title))
+    title = clean(re.sub(r"[-–—/&,]+", " ", title))
     if re.search(
         r"\b(?:sales|telesales|telemarketing|banking advisor|insurance agent|agen asuransi)\b",
         title,

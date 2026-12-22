@@ -131,6 +131,24 @@ def date_id(value):
         return None
 
 
+def closing_date(text):
+    found = re.search(
+        r"\b(?:application deadline|closing date|deadline|batas akhir (?:pendaftaran|lamaran))\s*[:\-]?\s*(\d{1,2} [a-z]+ \d{4})\b",
+        text,
+        re.I,
+    )
+    if found:
+        day = found[1]
+        if parsed := date_id(day):
+            return parsed
+        for fmt in ("%d %B %Y", "%d %b %Y"):
+            try:
+                return datetime.strptime(day, fmt).date().isoformat()
+            except ValueError:
+                continue
+        raise ValueError
+
+
 def bca(soup):
     title = soup.find("h1")
     if not title:

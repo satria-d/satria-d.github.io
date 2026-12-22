@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from radar.boards import date_id
+from radar.boards import closing_date, date_id
 from radar.collect import health
 from radar.core import (
     ADVISORY,
@@ -90,7 +90,7 @@ def rank(title, company):
         r"\b(?:warehouse|fleet management associate|medical underwriter)\b", title, re.I
     ):
         return None
-    title = clean(re.sub(r"[-–—/&]+", " ", title.lower()))
+    title = clean(re.sub(r"[-–—/&,]+", " ", title.lower()))
     if SENIOR.search(title) or re.search(
         r"\b(?:sales|marketing|engineer|agent|collector|telesales|developer)\b", title
     ):
@@ -150,6 +150,11 @@ def detail(name, row, data):
     posted = sourced_date(raw) or (date_id(raw) if isinstance(raw, str) else None)
     if (posted and posted > today().isoformat()) or (raw and not posted):
         raise ValueError
+    expiry = closing_date(desc)
+    if expiry and posted and expiry < posted:
+        raise ValueError
+    if expiry and expiry < today().isoformat():
+        return None
     fit = match(title, desc, location)
     if fit:
         return dict(
@@ -161,6 +166,7 @@ def detail(name, row, data):
             verification="verified",
             closed=False,
             postedAt=posted,
+            deadline=expiry,
             postedApprox=False if posted else None,
             reason=fit["eligibility"] + " Periksa syarat pada " + name + ".",
             **fit,
@@ -179,6 +185,7 @@ def search(name, rotation=0):
         api = Published(client, ENDPOINTS[name])
         # Interleave details so a slow final search cannot discard every lead.
         limit = 55 if name == LOKR else 24
+        reserve = 36 if name == LOKR else 16
         pending = {}
         queries = list(QUERIES)
         if name == LOKR and rotation % 4 == 2:
@@ -258,10 +265,8 @@ def search(name, rotation=0):
                 "teller",
                 "advisory",
             ]
-        # Leave room for network latency after the mandatory 4s interval.
-        # Rotate instead of timing out on the same tail of a batch every cycle.
-        if len(queries) == 24:
-            limit = 36 if name == LOKR else 16
+        # Reserve time for late queries, then use spare capacity up to the
+        # existing per-source cap. Stop before a likely client budget overrun.
         for start in range(0, len(queries), 4):
             for query in queries[start : start + 4]:
                 try:
@@ -295,9 +300,11 @@ def search(name, rotation=0):
             end = (
                 limit
                 if start + 4 >= len(queries)
-                else (start + 4) * limit // len(queries)
+                else (start + 4) * reserve // len(queries)
             )
             for url in sorted(pending, key=lambda k: pending[k][:2])[: end - checked]:
+                if checked >= reserve and client.end - time.monotonic() < 10:
+                    break
                 _, _, row = pending.pop(url)
                 checked += 1
                 try:
@@ -324,5 +331,6 @@ def search(name, rotation=0):
         **health(checked, problem),
         "discovered": len(candidates),
         "completedQueries": completed,
+        "pendingDetails": len(pending) if completed else 0,
         "rotation": rotation % 4,
     }

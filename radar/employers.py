@@ -2,12 +2,11 @@
 
 import json
 import re
-from datetime import datetime
 from html import unescape
 
 from bs4 import BeautifulSoup
 
-from radar.boards import date_id
+from radar.boards import closing_date
 from radar.collect import health
 from radar.core import SENIOR, clean, match, sourced_date, today
 from radar.http_client import Client, FetchError
@@ -33,24 +32,6 @@ def required(x):
     if not isinstance(x, str) or not clean(x):
         raise ValueError
     return clean(x)
-
-
-def closing_date(text):
-    found = re.search(
-        r"\b(?:application deadline|closing date|deadline|batas akhir (?:pendaftaran|lamaran))\s*[:\-]?\s*(\d{1,2} [a-z]+ \d{4})\b",
-        text,
-        re.I,
-    )
-    if found:
-        day = found[1]
-        if parsed := date_id(day):
-            return parsed
-        for fmt in ("%d %B %Y", "%d %b %Y"):
-            try:
-                return datetime.strptime(day, fmt).date().isoformat()
-            except ValueError:
-                continue
-        raise ValueError
 
 
 def record(source, company, title, url, city, posted, description, employment, level):
