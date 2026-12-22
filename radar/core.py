@@ -1,77 +1,674 @@
-import hashlib
 import re
-from datetime import datetime, date, timedelta, timezone
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+from datetime import UTC, date, datetime, timedelta, timezone
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 WIB = timezone(timedelta(hours=7))
-PROVIDERS = {'linkedin.com':'LinkedIn','jobstreet.com':'JobStreet','glints.com':'Glints','kalibrr.id':'Kalibrr','kalibrr.com':'Kalibrr','dealls.com':'Dealls'}
+PROVIDERS = {
+    "linkedin.com": "LinkedIn",
+    "jobstreet.com": "JobStreet",
+    "glints.com": "Glints",
+    "kalibrr.id": "Kalibrr",
+    "kalibrr.com": "Kalibrr",
+    "dealls.com": "Dealls",
+}
 
-def now(): return datetime.now(timezone.utc).isoformat(timespec='seconds')
-def today(): return datetime.now(WIB).date()
-def clean(text): return re.sub(r'\s+', ' ', str(text or '')).strip()
+
+def now():
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def today():
+    return datetime.now(WIB).date()
+
+
+def clean(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
 def canonical(url):
     u = urlsplit(url)
-    if u.scheme != 'https' or u.username or u.password or not u.hostname: raise ValueError('HTTPS required')
-    ignored = {'trk','trackingid','refid','ref','source','origin','type','traceinfo','trid'}
-    q = [(k,v) for k,v in parse_qsl(u.query) if not k.lower().startswith('utm_') and k.lower() not in ignored]
-    return urlunsplit((u.scheme,u.netloc.lower(),u.path.rstrip('/') or '/',urlencode(q),''))
+    if (
+        u.scheme != "https"
+        or u.username is not None
+        or u.password is not None
+        or not u.hostname
+        or u.port not in (None, 443)
+        or "\\" in url
+        or any(c.isspace() for c in url)
+    ):
+        raise ValueError("HTTPS required")
+    # Jooble returns the same id under /jdp and /desc with per-query tracking.
+    if u.hostname == "id.jooble.org":
+        found = re.fullmatch(r"/(?:jdp|desc)/(-?[0-9]{1,24})/?", u.path)
+        if found:
+            return "https://id.jooble.org/desc/" + found[1]
+    ignored = {
+        "trk",
+        "trackingid",
+        "refid",
+        "ref",
+        "source",
+        "origin",
+        "type",
+        "traceinfo",
+        "trid",
+    }
+    q = [
+        (k, v)
+        for k, v in parse_qsl(u.query)
+        if not k.lower().startswith("utm_") and k.lower() not in ignored
+    ]
+    return urlunsplit(
+        (u.scheme, u.netloc.lower(), u.path.rstrip("/") or "/", urlencode(q), "")
+    )
+
+
 def source(url):
-    host = urlsplit(url).hostname or ''
-    return next((name for domain,name in PROVIDERS.items() if host == domain or host.endswith('.'+domain)), 'Karier perusahaan')
+    host = urlsplit(url).hostname or ""
+    return next(
+        (
+            name
+            for domain, name in PROVIDERS.items()
+            if host == domain or host.endswith("." + domain)
+        ),
+        "Karier perusahaan",
+    )
+
+
 def sourced_date(value):
-    if not value or not isinstance(value,str): return None
-    try: return date.fromisoformat(value[:10]).isoformat()
-    except ValueError: return None
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        if len(value) == 10:
+            return date.fromisoformat(value).isoformat()
+        if len(value) < 16 or value[10] not in ("T", " "):
+            return None
+        moment = datetime.fromisoformat(value)
+        if moment.tzinfo:
+            moment = moment.astimezone(WIB)
+        return moment.date().isoformat()
+    except (ValueError, OverflowError):
+        return None
+
+
+DOMESTIC = re.compile(
+    r"\b(?:indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|jabodetabek|jawa (?:barat|timur|tengah)|west java|south jakarta|batam|malang|bsd city|cimahi|cikarang|karawang|purwakarta|surakarta|pontianak|samarinda|denpasar|pekanbaru|balikpapan|palembang|padang|lampung|solo|jatinangor|cirebon|banten|sleman|banjarmasin|mataram|manado|serang|purwokerto|kediri|kupang|jayapura|banda aceh|jambi|banyuwangi|tasikmalaya|sukabumi|palangkaraya)\b",
+    re.IGNORECASE,
+)
+GLOBAL = re.compile(
+    r"^(?:(?:remote|work from home)[ ,/()–-]*)?(?:worldwide|global|anywhere(?: in the world)?|worldwide remote)[ )]*$",
+    re.IGNORECASE,
+)
+
+
+def excluded_employer(company):
+    return bool(re.search(r"\bbnp[\s.-]*paribas\b", clean(company), re.I))
+
+
+def eligible_location(location):
+    return bool(DOMESTIC.search(clean(location)) or GLOBAL.fullmatch(clean(location)))
+
+
+NUMBERS = {
+    word: str(i)
+    for lang in (
+        "one two three four five six seven eight nine ten",
+        "satu dua tiga empat lima enam tujuh delapan sembilan sepuluh",
+    )
+    for i, word in enumerate(lang.split(), 1)
+}
+DURATION = re.compile(
+    r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
+)
+GRADUATE = re.compile(
+    r"\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
+)
+ADVISORY = re.compile(
+    r"\b(?:(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
+)
+PROGRAM = re.compile(
+    GRADUATE.pattern
+    + r"|\b(?:odp|bflp|mdp|mt(?! haryono\b)|gdp|management development program(?:me)?|management trainees?|officer development program(?:me)?|graduate (?:management|training|scheme|associate|banker|talent|rotational)|banking graduate|young bankers? program(?:me)?|bank(?:ing)? officer trainee|graduate accelerated|management trainee|management associate|management training|banking trainee|graduate development|officer trainee|future leaders?(?: program(?:me)?| batch)|graduate analyst|banker[s']? trainee|graduate (?:banking |bank |development )?(?:program(?:me)?|trainee)|officer development|management development|wealth management program)\b"
+)
+INSURANCE = re.compile(
+    r"\b(?:insurance|reinsurance|asuransi|reasuransi|aktuar\w*|actuar\w*|mortality|policyholders?|premiums?|premi|ifrs ?17|psak ?117)\b"
+)
+TECHNICAL = re.compile(
+    r"\b(?:pricing|reserving|valuation|valuasi|penetapan premi|cadangan (?:teknis|klaim)|loss reserv\w*|premium calculation|perhitungan premi)\b"
+)
+
+
+def finance_category(title, description=""):
+    """Specific job functions first. A degree or employment benefit is insufficient."""
+    if re.search(
+        r"\b(?:sales|marketer|telesales|telemarketing|agen asuransi|insurance agent|relationship manager)\b",
+        title,
+    ):
+        return None
+    if re.search(r"\b(?:aktuar|actuar)", title) and not re.search(
+        r"\b(?:lecturer|tutor|teacher|recruiter|dosen)\b", title
+    ):
+        return "Aktuaria"
+    if re.search(r"\b(?:kredit|credit|loan|lending)\b", title) and re.search(
+        r"underwrit|risk|risiko|analis|analyst|review|assess|scoring|strategy", title
+    ):
+        return "Risk & Kredit"
+    if re.search(r"\bunderwrit|seleksi risiko asuransi", title):
+        return "Underwriting"
+    if TECHNICAL.search(title) and (
+        INSURANCE.search(title)
+        or re.search(
+            r"\b(?:actuar\w*|aktuar\w*|life insurance pricing|pricing (?:of |for )?(?:life|general) insurance|asuransi jiwa|reinsurance|reasuransi|insurance products?|produk asuransi|mortality|premiums?|premi|ifrs ?17|psak ?117)\b",
+            description,
+        )
+    ):
+        return "Aktuaria"
+    if re.search(
+        r"\b(?:insurance (?:analyst|operations?|placement|technical|claims?|broking)|analis asuransi|claims? analyst|reasuransi|reinsurance|broking analyst|broker asuransi|general insurance|claim analyst|analis klaim|staf klaim)\b",
+        title,
+    ):
+        return "Asuransi"
+    if re.search(
+        r"\b(?:analyst|analis|associate|intern|staff|staf|specialist|officer|consultant|konsultan)\b",
+        title,
+    ):
+        if re.search(
+            r"\b(?:actuarial (?:pricing|valuation|reserving|modelling|modeling|calculations?|analysis)|valuasi aktuaria|perhitungan (?:premi|cadangan teknis)|loss reserving|cadangan klaim)\b",
+            description,
+        ):
+            return "Aktuaria"
+        if re.search(
+            r"\b(?:perform|conduct|melakukan) (?:credit (?:assessment|analysis)|analisis kredit)\b",
+            description,
+        ):
+            return "Risk & Kredit"
+    if re.search(
+        r"\b(?:corporate banking|investment banking|transaction banking|institutional banking|global banking|consumer banking|banking operations?|analis perbankan|operasional kredit|trade operations?|treasury|alm|asset (?:and )?liabilit(?:y|ies) management|tresuri|trade finance|bank(?:ing)? (?:ops|operations?)|operasi(?:onal)? (?:per)?bank(?:an)?|operational banking|layanan perbankan|kliring|clearing officer|back office bank|card operations?|funding operations?)\b",
+        title,
+    ):
+        return "Perbankan"
+    if re.search(
+        r"\b(?:risk|risiko|resiko|fraud analyst|credit analysis|credit officer)\b",
+        title,
+    ):
+        return "Risk & Kredit"
+    return None
+
+
+SENIOR = re.compile(
+    r"\b(?:senior|sr|snr|managerial|supervising|leadership team|group leader|principal|head|director|avp|vp|svp|chief|manager|supervisor|lead|staff engineer|vice president|team leader|leader(?!s? program)|kepala|manajer|spv|fellow|fsai|fsa|fia|fcas)\b"
+)
+FELLOW = re.compile(
+    r"\b(?:fellow(?:ship)?|fsai|fsa|fia|fcas|(?:fully|nearly) qualified actuar\w*|aktuaris bersertifikat)\b"
+)
+NEGATIVE = re.compile(
+    r"\b(?:not open to|not accepting|no|tidak menerima|tidak terbuka (?:untuk|bagi)) (?:fresh[ -]*grad\w*|recent graduates?|new graduates?|lulusan baru)\b|\b(?:fresh[ -]*grad\w*|lulusan baru) (?:are )?(?:not eligible|not welcome|need not apply|tidak diperkenankan)\b"
+)
+
 
 def match(title, description, location):
-    title, description, location = map(lambda x: clean(x).lower(), (title,description,location))
-    if re.search(r'\b(senior|sr\.?|principal|head|director|vp|chief|manager|supervisor|lead)\b', title) and not re.search(r'junior|trainee|management development', title): return None
-    required = re.findall(r'(?:minimum|minimal|min\.?|at least|minimum of)\s*(\d+)\s*(?:[-–]\s*\d+)?\s*\+?\s*(?:years?|tahun)', description)
-    ranges = re.findall(r'\b(\d+)\s*[-–]\s*(\d+)\s*(?:years?|tahun)(?:\s+of)?\s*(?:relevant |working |work )?(?:experience|pengalaman)',description)
-    direct = re.findall(r'\b(\d+)\+?\s*(?:years?|tahun)(?:\s+of)?\s*(?:relevant |working |work |professional )?(?:experience|pengalaman)',description)
-    if any(int(n)>2 for n in required) or any(int(a)>2 for a,b in ranges) or any(int(n)>2 for n in direct): return None
-    early = bool(re.search(r'fresh\s*grad|lulusan baru|recent graduate|no (?:prior )?(?:professional )?experience|entry.level|pengalaman kurang dari', description+' '+title)) or any(int(n)<=2 for n in required) or any(int(a)<=2 for a,b in ranges)
-    if not early: return None
-    if not re.search(r'indonesia|jakarta|bandung|tangerang|bogor|bekasi|surabaya|depok|semarang|yogyakarta|bali|medan|makassar|remote', location): return None
-    if re.search(r'odp|bflp|management trainee|bankers trainee|graduate program|graduate programme|officer development|management development|wealth management program',title): category='MT / ODP'
-    elif re.search(r'actuar|aktuar|underwrit|insurance pricing',title): category='Aktuaria'
-    elif re.search(r'risk|risiko|credit analyst|credit reviewer|analis kredit|credit scoring',title): category='Risk & Kredit'
-    elif re.search(r'data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|analis data|data reporting',title): category='Data & BI'
-    elif re.search(r'banking|credit operation|loan operation|market operations|settlement|teller|frontliner|staf perbankan',title): category='Perbankan'
-    else: return None
-    score = 75 + (10 if re.search(r'mathematics|matematika|statistics|statistika|any major|semua jurusan', description) else 0) + (5 if re.search('bandung|jakarta|remote',location) else 0)
-    return {'category':category,'match':score,'eligibility':'Fresh graduate / minimum pengalaman ≤2 tahun; cek persyaratan lengkap sumber.'}
+    title, description, location = (
+        clean(x).lower() for x in (title, description, location)
+    )
+    if re.search(
+        r"\b(?:warehouse|fleet management associate|project management associate|product management associate|account management associate|wealth management associate)\b",
+        title,
+    ):
+        return None
+    if re.search(
+        r"\b(?:closed|ditutup|expired|senior manager|sous chef|restaurant crew|barista)\b",
+        title,
+    ):
+        return None
+    if not eligible_location(location) or SENIOR.search(title):
+        return None
+    if re.search(
+        r"\b(?:fellow|fsai|fsa|fia|fcas) (?:qualification |certification )?(?:is )?(?:required|mandatory)|\b(?:must be (?:an? )?|wajib )(?:fellow|fsai|fsa|fia|fcas)\b",
+        description,
+    ):
+        return None
+    if (
+        "actuar" in title + description
+        or "aktuar" in title + description
+        or TECHNICAL.search(title)
+        or INSURANCE.search(title)
+    ) and FELLOW.search(description):
+        return None
+    # Portal tags like "Min. Fresh Grad" can precede a student-only requirement.
+    if re.search(
+        r"\b(?:currently enrolled in|must (?:be (?:an? )?)?(?:currently enrolled|active student)|min(?:imum)?\.? university student|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
+        description,
+    ) and not re.search(
+        r"\b(?:or|atau|and|dan|maupun) (?:an? )?(?:fresh[ -]*grad|recent graduate|lulusan baru)"
+        r"|\b(?:fresh[ -]*grad\w*|recent graduates?|lulusan baru) (?:or|atau|are welcome|welcome|dipersilakan)\b",
+        description,
+    ):
+        return None
+    if re.search(
+        r"\b(?:us|uk|eu|canada|australia|india)[ -]only\b|must (?:reside|be (?:based|located)) in (?:the )?(?:us|united states|uk|canada|india|europe|australia)\b",
+        description,
+    ):
+        return None
+    title = clean(re.sub(r"[-–—/&]+", " ", title))
+    if re.search(
+        r"\b(?:sales|telesales|telemarketing|banking advisor|insurance agent|agen asuransi)\b",
+        title,
+    ):
+        return None
+    if re.search(
+        r"\b(?:software|developer|engineer|recruiter|human resources|salesforce|telecollector|collection agent|account executive|marketing|field collector|security guard|bancassurance specialist|safety officer|real estate|clinic|barista|tax consultant|kitchen|chef|restaurant|store leader|shift leader|store operations|outlet|food beverage|retail store|store trainee)\b",
+        title,
+    ):
+        return None
+    if re.search(
+        r"\b(?:modern trade|merchandiser|quality assurance|mechanic|maintenance|surveyor|cashier|promotor|account payable|front end|back end|full stack|it audit|legal counsel|talent acquisition|audit manager|relationship officer sales)\b",
+        title,
+    ):
+        return None
+    # Normalize only spelled-out durations, never ages or numbered degrees.
+    description = re.sub(
+        DURATION,
+        lambda m: NUMBERS[m[0]],
+        description,
+    )
+    description = re.sub(
+        r"\b(?:satu|one|dua|two|tiga|three|four|empat|five|lima)(?=\s*(?:-|–|to|sampai)\s*\d+\s*(?:years?|tahun))",
+        lambda m: NUMBERS[m[0]],
+        description,
+    )
+    # Keep upper bounds separate from mandatory minimum experience.
+    cap = bool(
+        re.search(
+            r"\b(?:up to|max(?:imum|imal)?\.?|maks(?:imal)?\.?|paling lama|at most)\s*[012]\s*(?:years?|tahun|yrs?|thn)\b",
+            description,
+        )
+    )
+    # A cap after "experience" still limits the maximum, even if a modifier
+    # such as "working" comes between "maximum" and "experience".
+    description = re.sub(
+        r"\b(?:maximum|maximal|maksimal) (?:working |work )?experience (?:of )?([012]) years?\b",
+        r"up to \1 years of experience",
+        description,
+    )
+    duration = description
+    description = re.sub(
+        r"\b(?:up to|max(?:imum|imal)?\.?|maks(?:imal)?\.?|paling lama|at most)\s*\d+\s*(?:years?|tahun|yrs?|thn)\b",
+        "",
+        description,
+    )
+    # Read the lower end of a range once. Avoid treating a degree duration,
+    # company age or a maximum age as a required employment minimum.
+    exp = re.findall(
+        r"\b(\d{1,3})\s*\+?\s*(?:[-–—]|to|sampai)?\s*(?:\d+\s*)?(?:years?|yrs?|tahun)\b(?:\s+of)?(?:\s+(?:prior|relevant|working|work|professional|related|industry|hands-on)){0,3}\s+(?:experience|pengalaman)\b",
+        description,
+    )
+    exp += re.findall(
+        r"(?:minimum(?: of)?|minimal|min\.?|at least|pengalaman(?: kerja)?(?: minimal)?|experience(?: of)?)\s*[:=]?\s*(\d{1,3})\s*(?:[-–—]\s*\d+)?\s*\+?\s*(?:years?|yrs?|tahun)\b",
+        description,
+    )
+    exp += re.findall(
+        r"\b(?:berpengalaman|pengalaman(?: bekerja| kerja)?|work experience|experience)\s*(?:selama|minimum|minimal|min\.?|at least|of)?\s*[:=-]?\s*(\d{1,2})\s*(?:[-–—]\s*\d+)?\s*\+?\s*(?:years?|yrs?|tahun|thn)\b",
+        description,
+    )
+    if re.search(
+        r"\b(?:lebih dari|more than|over) 2 (?:years?|tahun) (?:of )?(?:relevant )?(?:experience|pengalaman)",
+        description,
+    ):
+        return None
+    exp += re.findall(
+        r"\b(\d{1,2})\s*\+?\s*(?:[-–—]|to|sampai)?\s*(?:\d+\s*)?(?:years?|tahun|yrs?|thn)(?:['’]s?)?\s+(?:of\s+)?(?:prior |professional |relevant |work |working |industry |banking |actuarial |credit |risk |finance |underwriting |insurance |analytical |data |analysis |related ){0,4}(?:experience|pengalaman)\b",
+        description,
+    )
+    exp += re.findall(
+        r"\b(?:pengalaman|berpengalaman|experience)\s+(?:(?:kerja|bekerja|minimal|minimalnya|paling sedikit|min\.?|minimum|at least|selama|of)\s+){0,3}(\d{1,2})\s*(?:sampai|s\.?d\.?|to)\s*\d+\s*(?:years?|tahun|thn)\b",
+        description,
+    )
+    exp += re.findall(
+        r"\b(\d{1,2})\+?\s*(?:years?|tahun|yrs?)\s+(?:of )?(?:working )?(?:in|di bidang|di industri)\s+(?:banking|insurance|credit|finance|risk|actuarial|perbankan|asuransi|kredit)\b",
+        description,
+    )
+    exp += re.findall(
+        r"\b(?:minimum|at least|minimal|min\.?)\s*(\d+)\s*(?:\(\w+\)\s*)?(?:years?|tahun|yrs?|thn)\b",
+        description,
+    )
+    if re.search(
+        r"\b(?:pengalaman(?: kerja)? (?:lebih dari|di atas) 2 tahun|(?:more than|over) 2 years? (?:of )?(?:work |banking |professional |prior )?experience)\b",
+        description,
+    ):
+        return None
+    # Ignore age and duration of a programme. Only explicit work requirements count.
+    for amount in re.findall(
+        r"\b(?:work experience|pengalaman(?: kerja)?|experience)\s*(?:min(?:imum|imal)?\.?|at least)?\s*:?\s*(\d{1,3})\s*(?:months?|bulan)\b|\b(\d{1,3})\s*(?:months?|bulan) (?:of )?(?:work |working |prior )?(?:experience|pengalaman)\b",
+        description,
+    ):
+        exp.append(str((int(amount[0] or amount[1]) + 11) // 12))
+    if re.search(
+        r"\bat least (?:an? )?(?:undergraduate )?student (?:on|in) (?:their |the )?(?:last|final) semester\b",
+        description,
+    ) and not re.search(r"(?:or|atau) (?:a )?(?:recent|fresh) grad", description):
+        return None
+    if re.search(
+        r"\b(?:must be|looking for|seeking) (?:an? )?(?:active |current )?(?:undergraduate |university )?student\b",
+        description,
+    ) and not re.search(r"(?:or|atau) (?:a )?(?:recent|fresh) grad", description):
+        return None
+    if any(int(n) > 2 for n in exp):
+        return None
+    if NEGATIVE.search(description) and not any(int(n) > 0 for n in exp):
+        return None
+    description = duration
+    entry = cap or bool(
+        re.search(
+            r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry[ -]level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
+            description + " " + title,
+        )
+    )
+    program = PROGRAM.search(title)
+    junior = re.search(
+        r"\b(?:credit analyst program|relationship officer program|junior|jr|intern(?:ship)?|apprentice(?:ship)?|pemagangan|magang|trainee|fresh graduate)\b",
+        title,
+    )
+    if not (entry or program or junior or exp):
+        return None
+    finance = finance_category(title, description)
+    if GRADUATE.search(title):
+        category = "Graduate Programs"
+    elif program and finance != "Aktuaria":
+        category = "MT / ODP"
+    elif finance:
+        category = finance
+    elif ADVISORY.search(title):
+        category = "Consulting & Advisory"
+    elif re.search(
+        r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|data operations?|operations? analyst|analyst data|analyst business|business insights|data quality|data management analyst|mis analyst|reporting (?:officer|staff|specialist)|management information system|data (?:processing|support)|analisa data|analitik data|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
+        title,
+    ):
+        category = "Data & BI"
+    elif re.search(
+        r"banking|finance analyst|analis keuangan|relationship officer program|underwrit|credit operation|financial services|bank operations?|loan processing|credit administration|branch operations?|operasional bank|bank (?:staff|officer)|fund administration|investment analyst|financial planning analyst|loan operation|market operations|settlement|payment operations|reconciliation analyst|loan analyst|treasury analyst|financial analyst|teller|frontliner|staf perbankan",
+        title,
+    ):
+        category = "Perbankan"
+    else:
+        return None
+    score = (
+        75
+        + (
+            5
+            if category
+            in {
+                "Aktuaria",
+                "Asuransi",
+                "Perbankan",
+                "Underwriting",
+                "Risk & Kredit",
+                "MT / ODP",
+                "Graduate Programs",
+            }
+            else 0
+        )
+        + (
+            10
+            if re.search(
+                r"mathematics|matematika|statistics|statistika|any major|semua jurusan",
+                description,
+            )
+            else 0
+        )
+        + (5 if re.search("bandung|jakarta|remote", location) else 0)
+    )
+    # Explicit acceptance is narrower than the broad early-career matcher.
+    # Positive years or professional qualifications override ambiguous graduate hints.
+    graduate = bool(
+        re.search(
+            r"\b(?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru) "
+            r"(?:(?:are|is) )?(?:welcome|encouraged to apply|can apply|may apply|eligible to apply|dapat melamar|dipersilakan|diperbolehkan)\b"
+            r"|\b(?:open to|terbuka (?:untuk|bagi)|menerima) (?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru)\b"
+            r"|\b(?:no (?:prior |previous |professional )?experience (?:is )?(?:required|necessary)|tanpa pengalaman kerja)\b",
+            description,
+        )
+        or re.search(
+            r"\b(?:fresh[ -]*grad(?:uate)?s?|lulusan baru) (?:are )?(?:also )?(?:welcome|welcomed|encouraged|dipersilakan|dipersilahkan|dapat mendaftar|boleh melamar)\b|\b0\s*[-–]\s*[12] (?:years?|tahun) (?:of )?(?:work )?experience\b",
+            description,
+        )
+        or re.search(
+            r"\b(?:final.year (?:undergraduate )?students?|final semester|mahasiswa tingkat akhir) (?:\([^)]{1,65}\) )?(?:or|atau) (?:fresh[ -]*grad(?:uate)?s?|recent graduates?|lulusan baru)\b"
+            r"|\b(?:usia maksimal untuk lulusan baru|you are a fresh graduate|fresh graduate minimum bachelor|welcome for fresh graduate|fresh graduates? from any major|newly graduates? to join)\b",
+            description,
+        )
+    ) and not NEGATIVE.search(description)
+    years = max(map(int, exp), default=0)
+    signal = (
+        "two_years"
+        if years >= 2
+        else "one_year"
+        if years == 1
+        else "graduate"
+        if graduate
+        else "early_career"
+        if entry or exp
+        else "title_only"
+    )
+    eligibility = {
+        "graduate": "Iklan menyatakan menerima lulusan baru atau tanpa pengalaman. Cek syarat lainnya pada sumber.",
+        "one_year": "Iklan menyebut pengalaman 1 tahun. Periksa apakah wajib atau diutamakan.",
+        "two_years": "Iklan menyebut pengalaman 2 tahun. Periksa apakah wajib atau diutamakan.",
+        "early_career": "Indikasi awal karier. Penerimaan lulusan baru belum terkonfirmasi.",
+        "title_only": "Kandidat berdasarkan judul. Periksa syarat program dan pengalaman pada sumber.",
+    }[signal]
+    # General skill signals only. Never send a personal profile to a board.
+    skills = sum(
+        bool(re.search(pattern, description))
+        for pattern in (
+            r"\b(?:excel|power query|power bi|dashboard\w*)\b",
+            r"\b(?:reconcil\w*|rekonsiliasi|merchant|cash management)\b",
+            r"\b(?:financial mathematics|matematika keuangan|a10|ujian pai|actuarial exams?)\b",
+        )
+    )
+    score += min(6, 3 * skills) + (3 if "bandung" in location else 0)
+    score += {"graduate": 5, "one_year": -3, "two_years": -6, "title_only": -10}.get(
+        signal, 0
+    )
+    score = min(100, score)
+    return {
+        "actuarialCredential": False,
+        "category": category,
+        "match": score,
+        "eligibility": eligibility,
+        "experienceSignal": signal,
+        "experienceEvidence": "explicit" if entry or exp else "title",
+    }
+
+
+def url_of(job):
+    try:
+        return (
+            canonical(job["url"])
+            if isinstance(job, dict) and isinstance(job.get("url"), str)
+            else None
+        )
+    except (ValueError, TypeError, UnicodeError):
+        return None
+
+
+def valid_job(job):
+    return bool(
+        url_of(job)
+        and all(
+            isinstance(job.get(k), str) and job[k].strip() for k in ("title", "company")
+        )
+        and isinstance(job.get("closed", False), bool)
+        and all(
+            job.get(k) is None or isinstance(job[k], str)
+            for k in (
+                "location",
+                "evidence",
+                "employment",
+                "salary",
+                "source",
+                "category",
+            )
+        )
+        and not (
+            isinstance(job.get("deadline"), str)
+            and isinstance(job.get("postedAt"), str)
+            and job["deadline"] < job["postedAt"]
+        )
+        and all(
+            job.get(k) is None or sourced_date(job[k]) == job[k]
+            for k in ("postedAt", "deadline")
+        )
+        and (
+            job.get("match") is None
+            or type(job["match"]) in (int, float)
+            and 0 <= job["match"] <= 100
+        )
+    )
+
 
 def merge(previous, updates, timestamp):
-    rows={canonical(j['url']):dict(j) for j in previous}
+    # Never silently drop a legacy row, even on canonical URL collisions.
+    rows = [dict(j) if isinstance(j, dict) else j for j in previous]
+
+    # Protect against a recycled link replacing a different historical role.
+    def identity(j):
+        return (
+            url_of(j),
+            clean(j.get("company")).casefold(),
+            clean(j.get("title")).casefold(),
+        )
+
+    by_url = {identity(j): j for j in rows if url_of(j)}
+    protected = {
+        url_of(j)
+        for j in rows
+        if url_of(j) and (j.get("closed") or j.get("verification") != "snippet")
+    }
     for incoming in updates:
-        url=canonical(incoming['url']); old=rows.get(url,{})
-        row={**old,**{k:v for k,v in incoming.items() if v is not None}}
+        if not valid_job(incoming):
+            continue
+        uid = identity(incoming)
+        old = by_url.get(uid, {})
+        # A summary cannot re-open a closed job or downgrade a detailed verification.
+        if incoming.get("verification") == "snippet" and uid[0] in protected:
+            continue
+        if incoming.get("verification") != "snippet" or incoming.get("closed"):
+            protected.add(uid[0])
+        row = {
+            **old,
+            **{
+                k: v
+                for k, v in incoming.items()
+                if v is not None and (not isinstance(v, str) or v.strip())
+            },
+        }
+        if (
+            incoming.get("match") is not None
+            and incoming.get("verification") != "snippet"
+            and old.get("statusChecked") is True
+            and not incoming.get("statusChecked")
+        ):
+            row["statusChecked"] = False
+        # A refreshed portal timestamp must not make an existing posting look new.
+        if (
+            sourced_date(old.get("postedAt"))
+            and not old.get("postedApprox")
+            and sourced_date(incoming.get("postedAt"))
+            and incoming["postedAt"] > old["postedAt"]
+            and old["postedAt"] <= today().isoformat()
+        ):
+            row["postedAt"] = old["postedAt"]
+            row["postedApprox"] = False
         # Missing dates are never replaced by discovery dates; exact dates beat approximate ones.
-        if old.get('postedAt') and not old.get('postedApprox') and incoming.get('postedApprox'):
-            row['postedAt']=old['postedAt']; row['postedApprox']=False
-        row.update(url=url,firstSeen=old.get('firstSeen') or timestamp,lastSeen=timestamp,lastVerified=timestamp)
-        rows[url]=row
+        if (
+            old.get("postedAt")
+            and not old.get("postedApprox")
+            and incoming.get("postedApprox")
+        ):
+            row["postedAt"] = old["postedAt"]
+            row["postedApprox"] = False
+        if (
+            old
+            and old.get("evidence")
+            and (incoming.get("closed") or not incoming.get("evidence"))
+        ):
+            row["evidence"] = old["evidence"]
+        row.update(
+            url=old.get("url") or incoming["url"],
+            firstSeen=old.get("firstSeen") or timestamp,
+            lastSeen=timestamp,
+            lastVerified=timestamp,
+        )
+        if old:
+            old.update(row)
+        else:
+            rows.append(row)
+            by_url[uid] = row
     # Expiry is based on the source's date, never on fetch failure or absence from a feed.
-    for row in rows.values():
-        deadline=sourced_date(row.get('deadline'))
-        if deadline and deadline < today().isoformat(): row['closed']=True
-    return list(rows.values())
+    for row in rows:
+        if not url_of(row):
+            continue
+        deadline = sourced_date(row.get("deadline"))
+        if deadline and deadline == row["deadline"] and deadline < today().isoformat():
+            row["closed"] = True
+    return rows
+
 
 def key(job):
-    company=re.sub(r'\b(pt|tbk|persero|ltd|limited)\b','',job.get('company','').lower())
-    title=re.sub(r'\s*\((data analytics|banking operations|management trainee)\)\s*','',job.get('title','').lower())
-    city=job.get('location','').lower()
-    if 'jakarta' in city: city='jakarta'
-    return re.sub(r'[^a-z0-9]','',company+':'+title+':'+city)
+    """Conservative estimate only. Keep specialties and distinct city combinations."""
+
+    def normalized(field):
+        return clean(
+            re.sub(r"[\W_]+", " ", clean(job.get(field)).lower().replace("&amp;", "&"))
+        )
+
+    company = normalized("company")
+    company = re.sub(r"^pt |(?: (?:persero|tbk|limited|ltd))+$", "", company) or company
+    location = normalized("location")
+    if location == "indonesia kota tidak disebut":
+        location = "indonesia"
+    if company == "straitsx fazz group":
+        company = "straitsx"
+    city = re.sub(
+        r"^(?:location|lokasi) | (?:indonesia|id)$", "", location
+    ).removeprefix("kota ")
+    if re.fullmatch(
+        r"(?:(?:dki|south|north|central|west|east) )?jakarta(?: (?:pusat|selatan|timur|barat|utara))?(?: dki jakarta| jakarta)?",
+        city,
+    ):
+        city = "jakarta"
+    if city in {"bandung jawa barat", "bandung west java", "bandung bandung"}:
+        city = "bandung"
+    # Some portals append the exact office city to the job title.
+    title = normalized("title")
+    suffix = re.search(r"\(([^()]+)\)\s*$", clean(job.get("title")))
+    if (
+        suffix
+        and city == "jakarta"
+        and re.fullmatch(
+            r"(?:kota )?jakarta(?: pusat| selatan| utara| timur| barat)?",
+            suffix[1].lower(),
+        )
+    ):
+        title = clean(re.sub(r"[\W_]+", " ", job["title"][: suffix.start()].lower()))
+    title = re.sub(r"\bprogramme\b", "program", title)
+    return "|".join((company, title, city))
+
 
 def deduplicate(jobs):
-    groups={}
-    for j in sorted(jobs,key=lambda x:(bool(x.get('closed')),x.get('source')=='LinkedIn')):
-        k=key(j)
-        if k not in groups: groups[k]=dict(j)
+    groups = {}
+    for j in sorted(
+        jobs, key=lambda x: (bool(x.get("closed")), x.get("source") == "LinkedIn")
+    ):
+        k = key(j)
+        if k not in groups:
+            groups[k] = dict(j)
         else:
-            existing=groups[k]
-            for field in ('salary','deadline','postedAt','employment'):
-                if not existing.get(field) and j.get(field): existing[field]=j[field]
+            existing = groups[k]
+            # Never import an expired deadline from another posting.
+            if bool(existing.get("closed")) != bool(j.get("closed")):
+                continue
+            for field in ("salary", "employment"):
+                if not existing.get(field) and j.get(field):
+                    existing[field] = j[field]
     return list(groups.values())

@@ -1,0 +1,160 @@
+"""Regional Jooble REST adapter. Never persist a search URL or credentials."""
+
+import re
+from collections import Counter
+from urllib.parse import urlsplit
+
+from bs4 import BeautifulSoup
+
+from radar.collect import health
+from radar.core import clean, excluded_employer, match, sourced_date, today
+from radar.core import key as group_key
+from radar.http_client import Client, FetchError, origin
+
+NAME = "Jooble Indonesia"
+# One concept per query. Rotate complementary terms, keeping a nationwide base.
+FAMILIES = (
+    ("actuarial", "aktuaris", "actuarial pricing", "aktuaria"),
+    ("underwriting", "insurance analyst", "reserving", "asuransi"),
+    ("banking", "bank operations", "treasury", "corporate banking"),
+    ("management trainee", "officer development program", "graduate program", "ODP"),
+    ("risk analyst", "risk management", "credit risk", "market risk"),
+    ("credit analyst", "analis kredit", "credit reviewer", "credit analyst"),
+    ("data analyst", "business intelligence", "data analyst", "business intelligence"),
+    ("business intelligence", "data analyst", "investment banking", "data analyst"),
+)
+
+
+def searches(rotation=0):
+    index = rotation % 4
+    city = ("Bandung", "Jakarta", "Indonesia", "Bandung")[index]
+    return [
+        (terms[index], city if i == 7 else "Indonesia")
+        for i, terms in enumerate(FAMILIES)
+    ]
+
+
+class Incomplete(ValueError):
+    """A well-formed listing can omit an employer or a usable summary."""
+
+
+def listing(row):
+    fields = ("link", "title", "location", "company", "snippet")
+    if not isinstance(row, dict):
+        raise ValueError("row")
+    for name in fields:
+        if row.get(name) is None or (
+            isinstance(row[name], str) and not row[name].strip()
+        ):
+            raise Incomplete(name)
+        if not isinstance(row[name], str):
+            raise ValueError("type")
+    url = row["link"]
+    path = urlsplit(url).path
+    listing_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
+    if origin(url) != "id.jooble.org" or not listing_id:
+        raise ValueError("link")
+    if row.get("id") is not None and str(row["id"]) != listing_id[1]:
+        raise ValueError("id")
+    desc = clean(BeautifulSoup(row["snippet"], "html.parser").get_text(" "))
+    if not desc:
+        raise Incomplete("snippet")
+    if excluded_employer(row["company"]):
+        return None
+    fit = match(row["title"], desc, row["location"])
+    if fit:
+        updated = sourced_date(row.get("updated"))
+        publisher = row.get("source")
+        # A publisher domain alone cannot identify an original job URL.
+        publisher = (
+            publisher.lower()
+            if isinstance(publisher, str)
+            and re.fullmatch(
+                r"(?:[a-zA-Z0-9][a-zA-Z0-9-]{0,61}\.)+[a-zA-Z]{2,24}", publisher
+            )
+            and len(publisher) <= 100
+            else None
+        )
+        return dict(
+            url=url,
+            source=NAME,
+            listingId=listing_id[1],
+            publisher=publisher,
+            updatedOn=updated if updated and updated <= today().isoformat() else None,
+            company=clean(row["company"]),
+            title=clean(row["title"]),
+            location=clean(row["location"]),
+            evidence=desc[:1800],
+            verification="snippet",
+            closed=False,
+            **fit,
+        )
+
+
+def search(key, rotation=0):
+    if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,160}", key):
+        raise FetchError("configuration")
+    endpoint = "https://id.jooble.org/api/" + key
+    client = Client(min_interval=3)
+    checked = 0
+    results = {}
+    problem = None
+    counts = Counter()
+    issues = Counter()
+    try:
+        client.check_policy("https://id.jooble.org/")
+        for keywords, location in searches(rotation):
+            response = client.get(
+                endpoint,
+                payload={
+                    "keywords": keywords,
+                    "location": location,
+                    "page": 1,
+                    "ResultOnPage": 40,
+                },
+            )
+            if key.lower() in response.text.lower():
+                raise ValueError
+            data = response.json()
+            if (
+                not isinstance(data.get("jobs"), list)
+                or key.lower() in str(data).lower()
+            ):
+                raise ValueError
+            counts["completed"] += 1
+            complete = 0
+            for row in data["jobs"]:
+                checked += 1
+                try:
+                    job = listing(row)
+                    complete += 1
+                    if job and key.lower() not in str(job).lower():
+                        counts["matched"] += 1
+                        results.setdefault(job["listingId"], job)
+                except Incomplete as error:
+                    issues["missing_" + str(error)] += 1
+                except (ValueError, TypeError, FetchError) as error:
+                    issues[
+                        str(error)
+                        if str(error) in ("link", "id", "type", "row")
+                        else "other"
+                    ] += 1
+                    problem = FetchError("parse_error")
+            if data["jobs"] and not complete:
+                problem = FetchError("parse_error")
+    except FetchError as err:
+        problem = err
+    except (ValueError, TypeError, AttributeError, KeyError):
+        problem = FetchError("parse_error")
+    jobs = list(results.values())
+    return jobs, {
+        **health(checked, problem),
+        "apiRequests": client.api_requests,
+        "completedQueries": counts["completed"],
+        "invalidRows": sum(issues.values()),
+        "issues": dict(issues),
+        "matchedRows": counts["matched"],
+        "repeatedIds": counts["matched"] - len(jobs),
+        "uniqueJobs": len({group_key(j) for j in jobs}),
+        "rotation": rotation % 4,
+    }

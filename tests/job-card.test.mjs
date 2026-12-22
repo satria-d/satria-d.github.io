@@ -56,3 +56,19 @@ test('Missing or invalid relevance scores are not displayed as zero or NaN', () 
   assert.equal(relevanceScore(0),0);
   assert.match(card({...astra,match:0}).querySelector('.job-relevance').textContent,/0\/100/);
 });
+
+test('Experience indicators distinguish graduate acceptance and experience requirements', () => {
+  assert.match(card({...astra,experienceSignal:'graduate'}).textContent,/menerima fresh graduate/);
+  assert.match(card({...astra,experienceSignal:'two_years'}).textContent,/pengalaman 2 tahun/);
+  assert.doesNotMatch(card({...astra,experienceSignal:'two_years'}).textContent,/Iklan menyebut menerima fresh graduate/);
+  assert.doesNotMatch(card({...astra,experienceSignal:'graduate',actuarialCredential:true}).textContent,/Iklan menyebut menerima fresh graduate/);
+});
+
+test('Jooble credits publishers without treating an update as a posting date', () => {
+  const job = {...astra, source:'Jooble Indonesia', postedAt:null, verification:'snippet',
+    publisher:'jobs.example', updatedOn:'2025-10-02'};
+  const node = card(job);
+  assert.match(node.textContent,/Penerbit jobs.example · Diperbarui penyedia .*2025/);
+  assert.equal(node.querySelector('.date-detail'),null);
+  assert.doesNotMatch(card({...job,publisher:'<img src=x>',updatedOn:{}}).textContent,/Penerbit|Diperbarui penyedia/);
+});

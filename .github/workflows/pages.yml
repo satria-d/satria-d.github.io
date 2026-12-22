@@ -3,67 +3,133 @@ on:
   push:
     branches: [main]
     paths: ['web/**', 'radar/**', 'scripts/**', 'tests/**', 'sync_jobs.py', 'requirements.txt', 'package.json', 'package-lock.json', '.github/workflows/pages.yml']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '23 */6 * * *'
 permissions:
-  actions: read
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 concurrency:
-  group: radar-pages
+  group: ${{ github.event_name == 'pull_request' && format('radar-test-{0}', github.event.number) || 'radar-pages' }}
   cancel-in-progress: false
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: python -m pip install -r requirements.txt playwright==1.62.0
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: node scripts/check-pages.mjs
+      - run: python -m unittest discover -s tests
+      - run: python -m playwright install --with-deps chromium --only-shell
+      - run: python tests/browser.py
+  prepare:
+    needs: verify
+    env:
+      # Explicit opt-in on a release merge. Ordinary code pushes reuse the snapshot.
+      RELEASE_SYNC: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[radar-sync] ') }}
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact_id }}
+      revision: ${{ steps.save.outputs.revision }}
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop stale runs before collecting
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const {data} = await github.rest.git.getRef({...context.repo,ref:'heads/main'});
+            if (data.object.sha !== context.sha) core.setFailed('Superseded run. Use current main.');
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: python -m pip install -r requirements.txt
+
+      - name: Collect and encrypt (when password is configured)
+        if: github.event_name != 'push' || env.RELEASE_SYNC == 'true'
+        env:
+          RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
+          RADAR_ALERT_USER: ${{ secrets.RADAR_ALERT_USER }}
+          RADAR_ALERT_CLIENT_ID: ${{ secrets.RADAR_ALERT_CLIENT_ID }}
+          RADAR_ALERT_CLIENT_SECRET: ${{ secrets.RADAR_ALERT_CLIENT_SECRET }}
+          RADAR_ALERT_REFRESH_TOKEN: ${{ secrets.RADAR_ALERT_REFRESH_TOKEN }}
+          JOOBLE_ID_KEY: ${{ secrets.JOOBLE_ID_KEY }}
+          RADAR_SEED: ${{ secrets.RADAR_SEED }}
+        run: |
+          if [ -n "$RADAR_PASSWORD" ]; then
+            node scripts/sync-encrypted.mjs
+          else
+            echo '::error::Missing synchronization credential. Keeping published snapshot.'
+            exit 1
+          fi
+      - name: Save only the checked encrypted snapshot
+        id: save
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/check-pages.mjs
+          git diff --cached --quiet
+          git add -- web/data.enc.json
+          if ! git diff --cached --quiet; then
+            test "${GITHUB_EVENT_NAME}" != push || test "${RELEASE_SYNC:-false}" = true
+            git -c user.name=radar-karier-bot -c user.email=radar-karier-bot@users.noreply.github.com commit -m 'data: encrypted career sync'
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/main
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git diff --exit-code HEAD --quiet -- web/
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        id: artifact
+        with:
+          path: web
   publish:
+    needs: prepare
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.12'
-          cache: pip
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: pip install -r requirements.txt
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test tests/*.test.mjs
-      - name: Collect and encrypt (when password is configured)
-        env:
-          RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
-          RADAR_SEED: ${{ secrets.RADAR_SEED }}
-        run: |
-          if [ -n "$RADAR_PASSWORD" ]; then
-            node scripts/sync-encrypted.mjs
-          else
-            echo 'Password not configured. Publishing locked shell only.'
-          fi
-      - name: Save encrypted snapshot only
-        run: |
-          if [ -f web/data.enc.json ]; then
-            git config user.name 'radar-karier-bot'
-            git config user.email 'radar-karier-bot@users.noreply.github.com'
-            git add web/data.enc.json
-            if ! git diff --cached --quiet; then
-              git commit -m 'data: encrypted career sync [skip ci]'
-              git push
-            fi
-          fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        id: artifact
-        with:
-          path: web
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Wait for uploaded Pages artifact
-        uses: actions/github-script@v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          PAGES_ARTIFACT_ID: ${{ steps.artifact.outputs.artifact_id }}
+          PAGES_ARTIFACT_ID: ${{ needs.prepare.outputs.artifact_id }}
+          EXPECTED_REVISION: ${{ needs.prepare.outputs.revision }}
         with:
           script: |
             const {waitForArtifact} = await import(`${process.env.GITHUB_WORKSPACE}/scripts/pages-artifact.mjs`);
@@ -76,23 +142,26 @@ jobs:
               expectedId: process.env.PAGES_ARTIFACT_ID,
               onRetry: attempt => core.info(`Waiting for Pages artifact visibility (check ${attempt}/6).`),
             });
-            core.info('Uploaded Pages artifact is available.');
+            const {data} = await github.rest.git.getRef({...context.repo,ref:'heads/main'});
+            if (data.object.sha !== process.env.EXPECTED_REVISION) core.setFailed('Stale Pages bundle.');
       - name: Publish encrypted dashboard
         id: deploy
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           timeout: 300000
       - name: Wait before retrying Pages deployment
         if: ${{ steps.deploy.outcome == 'failure' }}
-        uses: actions/github-script@v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             core.info('Pages deployment failed; retrying the same uploaded artifact in 20 seconds.');
             await new Promise(resolve => setTimeout(resolve, 20000));
+            const {data} = await github.rest.git.getRef({...context.repo,ref:'heads/main'});
+            if (data.object.sha !== '${{ needs.prepare.outputs.revision }}') core.setFailed('Stale Pages retry.');
       - name: Retry encrypted dashboard deployment
         if: ${{ steps.deploy.outcome == 'failure' }}
         id: deploy_retry
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           timeout: 300000
