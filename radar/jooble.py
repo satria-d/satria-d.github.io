@@ -147,8 +147,24 @@ def search(key, rotation=0):
     except (ValueError, TypeError, AttributeError, KeyError):
         problem = FetchError("parse_error")
     jobs = list(results.values())
+    # A publisher is not a verified original URL. Keep indirect coverage separate.
+    domains = {
+        "linkedin.com": "LinkedIn",
+        "jobstreet.com": "JobStreet",
+        "jobstreet.co.id": "JobStreet",
+        "kalibrr.id": "Kalibrr",
+        "kalibrr.com": "Kalibrr",
+    }
+    indirect = {}
+    for row in jobs:
+        publisher = row.get("publisher") or ""
+        for domain, name in domains.items():
+            if publisher == domain or publisher.endswith("." + domain):
+                indirect.setdefault(name, set()).add(group_key(row))
+                break
     return jobs, {
         **health(checked, problem),
+        "viaPublisher": {name: len(groups) for name, groups in indirect.items()},
         "apiRequests": client.api_requests,
         "completedQueries": counts["completed"],
         "invalidRows": sum(issues.values()),

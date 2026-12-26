@@ -30,6 +30,12 @@ from radar.core import (
 )
 from radar.http_client import Client, FetchError, origin
 
+KALIBRR_EXTRA = (
+    "https://www.kalibrr.id/job-board/te/actuary",
+    "https://www.kalibrr.id/job-board/te/banking",
+    "https://www.kalibrr.id/job-board/te/business-intelligence",
+    "https://www.kalibrr.id/job-board/te/insurance",
+)
 BOARDS = {
     **{
         name: [
@@ -378,8 +384,9 @@ def collect_source(name, old, offset, limit=None):
     summaries = {}
     if name == "Kalibrr":
         # Keep a slow or empty first query from starving other categories.
+        boards.extend(KALIBRR_EXTRA)
         index = offset // 6 % len(boards)
-        boards = boards[index:] + boards[:index]
+        boards = (boards[index:] + boards[:index])[: len(BOARDS[name])]
     if name in CAREERS or name in {"Glints", "Dealls"}:
         client.end = time.monotonic() + 235
     host = origin(boards[0])
