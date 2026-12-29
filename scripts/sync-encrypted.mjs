@@ -146,6 +146,7 @@ try {
         'recoveredLocalDelay', 'usableRows', 'estimatedUnique', 'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive', 'http']),
       issues: stats(jooble?.issues, ['missing_company', 'missing_snippet', 'missing_link',
         'missing_location', 'missing_title', 'link', 'row', 'id', 'type', 'other']),
+      linkTypes: stats(jooble?.linkTypes, ['unsafe', 'region', 'external', 'redirect', 'path']),
       publishers: stats(jooble?.viaPublisher, ['JobStreet', 'LinkedIn', 'Kalibrr']),
     },
   }));
