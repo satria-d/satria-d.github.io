@@ -128,7 +128,7 @@ try {
   console.log('SYNC_COUNTS ' + JSON.stringify({
     ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
       'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview']),
-    ...Object.fromEntries(['Freehire', 'WTW · Karier', 'Marsh · Karier'].map(name => {
+    ...Object.fromEntries(['Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
       const info = data.sources.find(s => s.source === name);
       return [name, !info || info.cooldown ? {} : {
         ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'rechecked', 'withdrawn']),
@@ -143,7 +143,7 @@ try {
         retryInMinutes: Math.max(0, Math.ceil((Date.parse(source.retryAt) - Date.now()) / 60000)),
       }),
       ...stats(jooble, ['apiRequests', 'completedQueries', 'checked', 'matchedRows',
-        'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive', 'http']),
+        'recoveredLocalDelay', 'usableRows', 'estimatedUnique', 'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive', 'http']),
       issues: stats(jooble?.issues, ['missing_company', 'missing_snippet', 'missing_link',
         'missing_location', 'missing_title', 'link', 'row', 'id', 'type', 'other']),
       publishers: stats(jooble?.viaPublisher, ['JobStreet', 'LinkedIn', 'Kalibrr']),

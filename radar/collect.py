@@ -220,6 +220,18 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
         re.I,
     ):
         return {"skip": "inactive"}
+    if board == "KPMG":
+        # Search listings sometimes advertise a generic talent pool beside real openings.
+        canonical_link = soup.select_one('link[rel="canonical"][href]')
+        job_id = url.rstrip("/").split("/")[-1]
+        if not canonical_link or canonical(canonical_link["href"]) != canonical(url):
+            raise FetchError("parse_error")
+        if not soup.select_one(f'a[href^="/talentcommunity/apply/{job_id}/"]'):
+            raise FetchError("parse_error")
+        if not heading:
+            raise FetchError("parse_error")
+        if re.search(r"\btalent pool\b", heading.get_text(" "), re.I):
+            return {"skip": "inactive"}
     parsed = employer_job(board, url, soup)
     if parsed and (include_filtered or "match" in parsed):
         return parsed

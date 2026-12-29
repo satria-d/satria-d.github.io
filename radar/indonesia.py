@@ -274,6 +274,32 @@ def search(name, rotation=0, old=()):
                 "teller",
                 "advisory",
             ]
+        if name == LOKR and len(queries) == 24:
+            # Public national results are truncated. Vary the narrower searches
+            # without increasing the request count or replacing Bandung windows.
+            variants = (
+                {
+                    "graduate analyst": "actuarial analyst",
+                    "insurance analyst": "reinsurance",
+                    "banking": "valuation",
+                },
+                {
+                    "teller": "reserving",
+                    "insurance": "asuransi jiwa",
+                    "advisory": "graduate development",
+                },
+                {
+                    "operation strategist": "modelling",
+                    "finance analyst": "management associate",
+                    "insurance": "reinsurance",
+                },
+                {
+                    "insurance analyst": "actuarial valuation",
+                    "Seven Retail": "actuarial analyst",
+                    "business analyst": "graduate development",
+                },
+            )[rotation % 4]
+            queries = [variants.get(query, query) for query in queries]
         # Reserve time for late queries, then use spare capacity up to the
         # existing per-source cap. Stop before a likely client budget overrun.
         for start in range(0, len(queries), 4):

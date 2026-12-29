@@ -46,6 +46,11 @@ EXTRA = (
     ("actuarial", "fulltext"),
     ("management trainee", "fulltext"),
     ("insurance intern", "fulltext"),
+    ("credit", ""),
+    ("underwriting", "fulltext"),
+    ("reconciliation", "linkedin"),
+    ("data", "linkedin"),
+    ("financial", ""),
 )
 QUERIES = tuple((term, None) for term in WIDE) + EXTRA
 BOARDS = {"linkedin": "LinkedIn", "jobstreet": "JobStreet", "kalibrr": "Kalibrr"}
@@ -272,7 +277,7 @@ def recheck(client, old, rows):
 def search(client=None, old=()):
     if client is None:
         client = Client(4)
-        client.end = time.monotonic() + 205
+        client.end = time.monotonic() + 240
     checked = 0
     withdrawn = []
     rows = {}

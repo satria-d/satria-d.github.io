@@ -15,17 +15,69 @@ from radar.freshness import needs_review
 from radar.http_client import Client, FetchError
 
 
+def legacy_jooble_pause(prior, start, retry):
+    """Repair only the old exponential delay for completed, usable batches.
+
+    Earlier collectors saved zero 'checked' and 'found' while waiting, but retained
+    the last attempt counters. A server delay, denial or failed query always wins.
+    """
+    if (
+        prior.get("source") != jooble.NAME
+        or prior.get("status") != "parse_error"
+        or prior.get("partial")
+        or any(
+            prior.get(k) for k in ("retryAfter", "wait", "http", "stage", "hostPause")
+        )
+    ):
+        return False
+    fields = [
+        "completedQueries",
+        "apiRequests",
+        "uniqueJobs",
+        "invalidRows",
+        "failures",
+    ]
+    if any(type(prior.get(k)) is not int or prior[k] <= 0 for k in fields):
+        return False
+    if not (prior["completedQueries"] == len(jooble.FAMILIES) == prior["apiRequests"]):
+        return False
+    failures = prior["failures"]
+    if failures < 2 or failures > 10000:
+        return False
+    try:
+        at = datetime.fromisoformat(prior["at"])
+        expected = at + timedelta(hours=min(72, 6 * 2 ** min(failures - 1, 4)))
+        quota_ready = at + timedelta(hours=6) <= start < retry
+        return quota_ready and expected <= retry <= expected + timedelta(minutes=8)
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return False
+
+
 def collect_one(
     task, old, offset, prior, at, client=None, jooble_key=None, alert_credentials=None
 ):
     name, feed = task
     start = datetime.fromisoformat(at)
+    repaired = False
     if name not in MANUAL and prior.get("retryAt"):
         try:
-            if datetime.fromisoformat(prior["retryAt"]) > start:
-                return [], {**prior, "cooldown": True, "found": 0, "checked": 0}
+            retry = datetime.fromisoformat(prior["retryAt"])
+            if retry > start:
+                repaired = name == jooble.NAME and legacy_jooble_pause(
+                    prior, start, retry
+                )
+                if not repaired:
+                    return [], {**prior, "cooldown": True, "found": 0, "checked": 0}
+                prior = {**prior, "failures": 0}
         except (ValueError, TypeError):
-            pass
+            if name == jooble.NAME:
+                return [], {
+                    **prior,
+                    "status": "configuration",
+                    "cooldown": True,
+                    "found": 0,
+                    "checked": 0,
+                }
     try:
         if name == alerts.NAME:
             jobs, info = alerts.search(alert_credentials)
@@ -68,6 +120,8 @@ def collect_one(
         for url in withdrawn - known:
             del accepted[url]
         info["withdrawn"] = len(withdrawn & known)
+    if repaired:
+        info["recoveredLocalDelay"] = 1
     status = info["status"]
     wait = info.pop("wait", 0)
     info.update(source=name, found=len(accepted.keys() - withdrawn), at=at)
@@ -77,7 +131,7 @@ def collect_one(
         info.update(lastSuccess=at, failures=0)
     elif (
         status == "parse_error"
-        and accepted
+        and (accepted or (name == jooble.NAME and info.get("usableRows", 0) > 0))
         and not wait
         and not info.get("http")
         and (

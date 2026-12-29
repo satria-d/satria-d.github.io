@@ -124,7 +124,7 @@ GRADUATE = re.compile(
     r"\b(?:amplify program(?:me)?|gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
 )
 ADVISORY = re.compile(
-    r"\b(?:m a transaction diligence|(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
+    r"\b(?:m a transaction diligence|business transformation (?:intern|analyst|associate)|(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
 )
 PROGRAM = re.compile(
     GRADUATE.pattern
@@ -497,7 +497,7 @@ def match(title, description, location):
             description,
         )
         or re.search(
-            r"\b(?:ideal for fresh graduates?|student or recent graduate|currently pursuing or recently completed a degree|fresh graduates? or (?:individuals|candidates|professionals) with (?:less than|up to) [12] years?)\b",
+            r"\b(?:(?:ideal|opportunity) for fresh graduates?|student or recent graduate|currently pursuing or recently completed a degree|fresh graduates? or (?:individuals|candidates|professionals) with (?:less than|up to) [12] years?)\b",
             description,
         )
         or re.search(
