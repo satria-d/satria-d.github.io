@@ -11,6 +11,7 @@ from radar import alerts, employers, freehire, indonesia, jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
 from radar.core import excluded_employer, key, merge, now, today, url_of, valid_job
 from radar.feeds import LEVER, REMOTE, collect_remote
+from radar.freshness import needs_review
 from radar.http_client import Client, FetchError
 
 
@@ -122,7 +123,7 @@ def coverage(updates, statuses, old):
     historical = {key(j) for j in old if valid_job(j)}
     day = today().isoformat()
     closed = {url_of(j) for j in old if url_of(j) and j.get("closed")}
-    active = [
+    candidates = [
         j
         for j in updates
         if not j.get("closed")
@@ -132,6 +133,9 @@ def coverage(updates, statuses, old):
         and not (j.get("verification") == "snippet" and url_of(j) in closed)
         and (not j.get("deadline") or j["deadline"] >= day)
     ]
+
+    active = [j for j in candidates if not needs_review(j)]
+    pending = {key(j) for j in candidates if needs_review(j)} - {key(j) for j in active}
 
     def categories(rows):
         return dict(Counter(j.get("category") or "Lainnya" for j in rows.values()))
@@ -190,6 +194,7 @@ def coverage(updates, statuses, old):
         "activeUrls": len(unique),
         "newUrls": len(unique.keys() - known),
         "estimatedUnique": len(groups),
+        "pendingReview":len(pending),
         "newGroups": len(groups.keys() - historical),
         "categories": categories(representatives),
         "uniqueExperience": signals(representatives),

@@ -6,7 +6,7 @@ from test_pipeline import reply
 
 from radar import indonesia as jobs
 from radar.collect import BOARDS, collect_source
-from radar.core import key, match, merge, now
+from radar.core import key, match, merge, now, today
 from radar.http_client import Client, FetchError
 from radar.published import Published
 from sync_jobs import coverage
@@ -206,6 +206,7 @@ class Quality(TestCase):
 
     def test_groups_do_not_inflate_graduate_counts(self):
         job = jobs.detail(jobs.FUNGSI, F, F)
+        job["postedAt"] = today().isoformat()  # Isolate grouping from index age.
         alt = {
             **job,
             "source": "Lokr",

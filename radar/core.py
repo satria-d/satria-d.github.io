@@ -301,6 +301,9 @@ def match(title, description, location):
         lambda m: f"up to {int(m[1]) - 1} years of experience",
         description,
     )
+    description = re.sub(
+        r"\b(?:a )?maximum of (?=\d+ (?:years?|yrs?)\b)", "up to ", description
+    )
     # Keep upper bounds separate from mandatory minimum experience.
     cap = bool(
         re.search(

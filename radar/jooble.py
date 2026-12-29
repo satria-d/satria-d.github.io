@@ -6,7 +6,8 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from radar.collect import health
+from radar.boards import closing_date
+from radar.collect import CLOSED, health
 from radar.core import clean, excluded_employer, match, sourced_date, today
 from radar.core import key as group_key
 from radar.http_client import Client, FetchError, origin
@@ -61,6 +62,11 @@ def listing(row):
         raise Incomplete("snippet")
     if excluded_employer(row["company"]):
         return None
+    if CLOSED.search(desc):
+        return None
+    expiry=closing_date(desc)
+    if expiry and expiry < today().isoformat():
+        return None
     fit = match(row["title"], desc, row["location"])
     if fit:
         updated = sourced_date(row.get("updated"))
@@ -79,6 +85,7 @@ def listing(row):
             url=url,
             source=NAME,
             listingId=listing_id[1],
+            deadline=expiry,
             publisher=publisher,
             updatedOn=updated if updated and updated <= today().isoformat() else None,
             company=clean(row["company"]),

@@ -194,7 +194,7 @@ def rss_row(name, item):
 
 def collect_remote(name, old, rotation=0, *, client=None):
     if name == freehire.NAME:
-        return freehire.search(client)
+        return freehire.search(client,old)
     if name in (consulting.WTW, consulting.MARSH):
         return consulting.search(name, client)
     if name == employers.ALLIANZ:

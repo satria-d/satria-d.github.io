@@ -1,6 +1,7 @@
 """Personal, non-commercial search. Keep attributed leads, never copy ad bodies."""
 
 import re
+import time
 from datetime import date
 from urllib.parse import urlencode
 
@@ -8,11 +9,12 @@ from radar.boards import closing_date
 from radar.collect import health
 from radar.core import clean, excluded_employer, key, match, sourced_date, today
 from radar.employers import INVALID, required
+from radar.freshness import needs_review
 from radar.http_client import Client, FetchError
 
 NAME = "Freehire"
 BASE = "https://freehire.me/"
-QUERIES = (
+WIDE = (
     "actuarial",
     "actuary",
     "pricing",
@@ -27,6 +29,24 @@ QUERIES = (
     "banking",
     "consulting analyst",
 )
+# Extra title windows keep general searches from crowding out junior jobs.
+EXTRA = (
+    ("trainee", "linkedin"),
+    ("intern", "linkedin"),
+    ("management", "linkedin"),
+    ("analyst", "linkedin"),
+    ("risk", "linkedin"),
+    ("treasury", ""),
+    ("associate", ""),
+    ("business intelligence", ""),
+    ("modelling", ""),
+    ("risk advisory", ""),
+    ("", "jobstreet"),
+    ("mathematics", "fulltext"),
+    ("actuarial", "fulltext"),
+    ("management trainee", "fulltext"),
+)
+QUERIES = tuple((term, None) for term in WIDE) + EXTRA
 BOARDS = {"linkedin": "LinkedIn", "jobstreet": "JobStreet", "kalibrr": "Kalibrr"}
 FOCUS = re.compile(
     r"\b(?:financial services|bank\w*|risk|analytics|credit|insurance|asuransi|consulting|finance|financing|fintech|multifinance|data analysis|perbankan|kredit|pembiayaan)\b",
@@ -35,7 +55,7 @@ FOCUS = re.compile(
 
 
 def listing(post):
-    if post.get("closed_at") or post["countries"] != ["id"]:
+    if post.get("closed_at") or post["countries"] != ["id"] or not post.get("location"):
         return None
     publisher = required(post["source"]).lower()
     if publisher == "adzuna" or not re.fullmatch(r"[a-z0-9.-]{2,60}", publisher):
@@ -57,6 +77,12 @@ def listing(post):
         for value in (company, title, location)
     ):
         raise ValueError
+    if re.search(
+        r"\b(?:quality systems|security operations|kyc video call|facilitator|fasilitator|it governance|cloud security)\b",
+        title,
+        re.IGNORECASE,
+    ):
+        return None
     if excluded_employer(company) or re.search(
         r"\b(?:vifx?|viction|vplus|victory international|forex|futures|berjangka)\b|\.(?:com|net|org)$",
         company,
@@ -79,7 +105,7 @@ def listing(post):
     seen = sourced_date(post.get("last_seen_at"))
     if not posted or not seen or not posted <= seen <= today().isoformat():
         return None
-    if (today() - date.fromisoformat(seen)).days > 7 or (
+    if (today() - date.fromisoformat(seen)).days > 14 or (
         today() - date.fromisoformat(posted)
     ).days > 60:
         return None
@@ -110,6 +136,15 @@ def listing(post):
     ):
         return None
     if fit["experienceSignal"] == "title_only" and fit["category"] != "Aktuaria":
+        return None
+    if re.search(
+        r"\b(?:talent pool|future opportunities|bank kandidat)\b", title, re.IGNORECASE
+    ):
+        return None
+    if (today() - date.fromisoformat(seen)).days > 7 and (
+        fit["experienceSignal"] != "graduate"
+        or fit["category"] not in {"MT / ODP", "Graduate Programs"}
+    ):
         return None
     if publisher == "workday" and company.lower() in {
         "pwc",
@@ -145,31 +180,106 @@ def listing(post):
         ),
         deadline=deadline,
         publisher=BOARDS.get(publisher, publisher),
-        staleListing=reality["class"] == "stale",
+        publisherSeen=seen,
+        publisherClosed=False,
+        staleListing=reality["class"] == "stale"
+        or (today() - date.fromisoformat(seen)).days > 7,
         verification="snippet",
         closed=False,
         **fit,
     )
 
 
-def search(client=None):
-    client = client or Client(4)
+def parameters(term, publisher):
+    params = {
+        "q": term,
+        "q_fields": "title",
+        "countries": "ID",
+        "countries_only": "true",
+        "limit": 40,
+        "description_format": "text",
+    }
+    if publisher is not None:
+        params.update(
+            limit=80,
+            reality="fresh",
+            seniority="intern,junior",
+            seniority_include_unspecified="true",
+            sort="posted_at",
+            order="desc",
+        )
+        if publisher == "fulltext":
+            del params["q_fields"]
+        elif publisher:
+            params["source"] = publisher
+        if not term:
+            del params["q"]
+    return params
+
+
+def recheck(client, old, rows):
+    """Revisit a bounded set absent from search. Never send stored URLs to the network."""
+    prefix = BASE + "jobs/"
+    missing = {}
+    for item in old:
+        if (
+            not isinstance(item, dict)
+            or item.get("source") != NAME
+            or item.get("closed")
+            or item.get("publisherClosed")
+        ):
+            continue
+        url = item.get("url")
+        if not isinstance(url, str) or url in rows or not url.startswith(prefix):
+            continue
+        slug = url[len(prefix) :]
+        if re.fullmatch("[a-z0-9][a-z0-9-]{3,240}", slug):
+            missing[slug] = item
+    checked = 0
+    withdrawn = []
+    # Rotate by day even when previous lookups found no usable data.
+    slugs = sorted(missing)
+    start = (today().toordinal() * 5) % max(len(slugs), 1)
+    for slug in (slugs[start:] + slugs[:start])[:5]:
+        item = missing[slug]
+        try:
+            data = client.for_feed(BASE + "api/v1/jobs/" + slug).json()["data"]
+        except FetchError as err:
+            if err.code == 404 and not err.wait:
+                continue
+            raise
+        if data["public_slug"] != slug or clean(data["title"]) != item.get("title"):
+            raise ValueError
+        checked += 1
+        if data.get("closed_at"):
+            closed = sourced_date(data["closed_at"])
+            if not closed or closed > today().isoformat():
+                raise ValueError
+            # Only mark the index listing. Do not close the employer's vacancy.
+            withdrawn.append(
+                {k: item[k] for k in ("url", "company", "title", "source")}
+                | {"verification": "snippet", "publisherClosed": True, "closed": False}
+            )
+        elif row := listing(data):
+            if key(row) == key(item):
+                rows[row["url"]] = row
+    return checked, withdrawn
+
+
+def search(client=None, old=()):
+    if client is None:
+        client = Client(4)
+        client.end = time.monotonic() + 205
+    checked = 0
+    withdrawn = []
     rows = {}
     seen = set()
     issue = None
     invalid = completed = 0
     try:
-        for term in QUERIES:
-            query = urlencode(
-                {
-                    "q": term,
-                    "q_fields": "title",
-                    "countries": "ID",
-                    "countries_only": "true",
-                    "limit": 40,
-                    "description_format": "text",
-                }
-            )
+        for term, publisher in QUERIES:
+            params = parameters(term, publisher)
+            query = urlencode(params)
             response = client.for_feed(
                 BASE + "api/v1/agent/jobs/search?" + query
             ).json()
@@ -177,7 +287,7 @@ def search(client=None):
             posts = response["data"]
             if (
                 not isinstance(posts, list)
-                or len(posts) > 40
+                or len(posts) > params["limit"]
                 or type(meta["total"]) is not int
                 or meta["total"] < len(posts)
                 or (not posts and meta["total"])
@@ -188,38 +298,56 @@ def search(client=None):
             completed += 1
             for post in posts:
                 try:
+                    if publisher in BOARDS and post.get("source") != publisher:
+                        raise ValueError
                     slug = required(post["public_slug"])
                     if slug in seen:
                         continue
                     seen.add(slug)
                     row = listing(post)
+                    if (
+                        row
+                        and publisher is not None
+                        and row["experienceSignal"] in {"one_year", "two_years"}
+                        and not (
+                            row["degreeSignal"]
+                            or row["category"]
+                            in {
+                                "Aktuaria",
+                                "Perbankan",
+                                "Underwriting",
+                                "Risk & Kredit",
+                            }
+                        )
+                    ):
+                        continue
                     if row:
                         rows[row["url"]] = row
                 except INVALID:
                     invalid += 1
                     issue = FetchError("parse_error")
+        checked, withdrawn = recheck(client, old, rows)
     except FetchError as err:
         issue = err
     except INVALID:
         issue = FetchError("parse_error")
     # Count groups rather than copies. Require a single listing to support both
     # signals so a newer repost never inherits a different ad's requirements.
-    graduate = {
-        key(row) for row in rows.values() if row["experienceSignal"] == "graduate"
-    }
+    active = [row for row in rows.values() if not needs_review(row)]
+    graduate = {key(row) for row in active if row["experienceSignal"] == "graduate"}
     aligned = {
         key(row)
-        for row in rows.values()
-        if row["experienceSignal"] == "graduate"
-        and row["degreeSignal"]
-        and not row["staleListing"]
+        for row in active
+        if row["experienceSignal"] == "graduate" and row["degreeSignal"]
     }
     via = {
-        name: len({key(row) for row in rows.values() if row["publisher"] == name})
+        name: len({key(row) for row in active if row["publisher"] == name})
         for name in BOARDS.values()
     }
-    return list(rows.values()), dict(
+    return list(rows.values()) + withdrawn, dict(
         health(len(seen), issue),
+        rechecked=checked,
+        withdrawn=len(withdrawn),
         viaPublisher=via,
         indexGraduate=len(graduate),
         indexRecentDegree=len(aligned),
