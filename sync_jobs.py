@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from radar import alerts, employers, indonesia, jooble
+from radar import alerts, employers, freehire, indonesia, jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
 from radar.core import excluded_employer, key, merge, now, today, url_of, valid_job
 from radar.feeds import LEVER, REMOTE, collect_remote
@@ -73,6 +73,8 @@ def collect_one(
         and (
             name == jooble.NAME
             and info.get("completedQueries") == len(jooble.FAMILIES)
+            or name == freehire.NAME
+            and info.get("completedQueries") == len(freehire.QUERIES)
             or name in indonesia.ENDPOINTS
             and info.get("completedQueries") == len(indonesia.QUERIES)
         )

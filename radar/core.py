@@ -382,10 +382,17 @@ def match(title, description, location):
     if NEGATIVE.search(description) and not any(int(n) > 0 for n in exp):
         return None
     description = duration
-    entry = cap or bool(
-        re.search(
-            r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry[ -]level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
-            description + " " + title,
+    graduating = bool(
+        re.search(r"\bopen to applicants graduating from universities\b", description)
+    )
+    entry = (
+        graduating
+        or cap
+        or bool(
+            re.search(
+                r"\b(?:less than a year|kurang dari (?:1|satu|se) tahun|kurang dari setahun|fresh[ -]*grad\w*|lulusan baru|baru lulus|recent graduates?|new grad(?:uates?)?|tanpa pengalaman kerja|no (?:prior |previous )?(?:professional )?experience|entry[ -]level|tanpa pengalaman|pengalaman kurang dari [12] tahun)\b",
+                description + " " + title,
+            )
         )
     )
     program = PROGRAM.search(title)
@@ -424,7 +431,10 @@ def match(title, description, location):
         description,
     ):
         category = "Data & BI"
-    elif ADVISORY.search(title):
+    elif ADVISORY.search(title) or (
+        re.search(r"\bproject analyst\b", title)
+        and re.search(r"\b(?:consulting|consultancy|our consultants)\b", description)
+    ):
         category = "Consulting & Advisory"
     elif re.search(
         r"data analyst|data analytics|data scientist|business intelligence|business analyst|reporting analyst|data operations?|operations? analyst|analyst data|analyst business|business insights|data quality|data management analyst|mis analyst|reporting (?:officer|staff|specialist)|management information system|data (?:processing|support)|analisa data|analitik data|analis data|data reporting|bi analyst|analis bisnis|analytics analyst|insights analyst|business intelligence|business analytics",
@@ -467,7 +477,9 @@ def match(title, description, location):
     # Explicit acceptance is narrower than the broad early-career matcher.
     # Positive years or professional qualifications override ambiguous graduate hints.
     graduate = bool(
-        re.search(
+        graduating
+        or re.search(r"\bfresh graduates? \(open to all majors\)", description)
+        or re.search(
             r"\bgraduates who have completed an accredited university degree\b"
             r"|\beligibility\s*:\s*recent graduates? (?:from |\(class of )?20\d{2}\s*[-–]\s*20\d{2}\)? with up to [12] years? of experience\b"
             r"|\b(?:requirements?|qualifications?)\s*:?\s*fresh graduates? with (?:a |an )?(?:bachelor.s |master.s )?degree\b"
@@ -482,7 +494,7 @@ def match(title, description, location):
             description,
         )
         or re.search(
-            r"\b(?:ideal for fresh graduates?|student or recent graduate|currently pursuing or recently completed a degree|fresh graduates? or (?:individuals|candidates) with (?:less than|up to) [12] years?)\b",
+            r"\b(?:ideal for fresh graduates?|student or recent graduate|currently pursuing or recently completed a degree|fresh graduates? or (?:individuals|candidates|professionals) with (?:less than|up to) [12] years?)\b",
             description,
         )
         or re.search(
@@ -710,6 +722,21 @@ def key(job):
     ):
         title = clean(re.sub(r"[\W_]+", " ", job["title"][: suffix.start()].lower()))
     title = re.sub(r"\bprogramme\b", "program", title)
+    if (
+        company in {"nityo infotech", "nityo infotech indonesia"}
+        and city == "jakarta"
+        and title
+        in {
+            "credit analyst english speaker",
+            "credit analyst english proficiency required",
+        }
+    ):
+        company, title = "nityo infotech", "credit analyst english"
+    # A single Syariah internship is advertised under two spellings.
+    if company == "prudential syariah" and city == "jakarta":
+        title = re.sub(
+            r"^actuary modelling intern$", "actuarial modelling intern", title
+        )
     # Kalibrr lists the Jakarta office for these nationwide BCA cohorts.
     # Keep the original location and every URL in the encrypted history.
     if company == "bca" and job.get("source") in {"BCA", "Kalibrr"}:

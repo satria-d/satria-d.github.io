@@ -98,6 +98,8 @@ class Client:
                 + "/1.0 (personal career tracker; public pages only)",
                 "Accept": "application/json, text/event-stream"
                 if url in {f"https://{name}/mcp" for name in PUBLIC_SEARCH}
+                else "application/xml,text/xml"
+                if urlsplit(url).path.endswith(".xml")
                 else "application/json,text/html,text/plain",
             },
             allow_redirects=False,

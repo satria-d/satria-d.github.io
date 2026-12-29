@@ -135,7 +135,7 @@ export function normalized(jobs, now = new Date()) {
       expires <= now.getTime() ||
       !!(j.deadline && j.deadline < date);
     j.match = relevanceScore(raw.match);
-    const company =
+    let company =
       identityPart(j.company)
         .replace(/^straitsx fazz group$/, "straitsx")
         .replace(/^funding societies modalku group$/, 'funding societies')
@@ -162,7 +162,14 @@ export function normalized(jobs, now = new Date()) {
     const jobTitle = region === 'jakarta'
       ? j.title.replace(/\((?:kota )?jakarta(?: pusat| selatan| utara| timur| barat)?\)\s*$/i, '')
       : j.title;
-    const title = identityPart(jobTitle).replace(/\bprogramme\b/g, 'program');
+    let title = identityPart(jobTitle).replace(/\bprogramme\b/g, 'program');
+    if (['nityo infotech', 'nityo infotech indonesia'].includes(company) && region === 'jakarta' &&
+        ['credit analyst english speaker', 'credit analyst english proficiency required'].includes(title)) {
+      company = 'nityo infotech';
+      title = 'credit analyst english';
+    }
+    if (company === 'prudential syariah' && region === 'jakarta' && title === 'actuary modelling intern')
+      title = 'actuarial modelling intern';
     // The Jakarta office and national placement list refer to the same cohort.
     if (company === 'bca' && ['BCA', 'Kalibrr'].includes(j.source)) {
       if ((['management development program mdp', 'wealth management program wmp'].includes(title)
@@ -191,7 +198,7 @@ export function normalized(jobs, now = new Date()) {
     }
     if (
       old.links.some(
-        (link) => link.name === j.source && j.url && link.url !== j.url,
+        (link) => j.source !== "Freehire" && link.name === j.source && j.url && link.url !== j.url,
       )
     ) {
       groups.set(k + '#' + j.url, j);
