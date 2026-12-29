@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
-from radar.collect import nodes, health
+from radar.collect import health, nodes
 from radar.core import SENIOR, sourced_date, today
 from radar.employers import INVALID, allianz_list, record, required
 from radar.http_client import Client, FetchError
@@ -18,7 +18,7 @@ MAP = "https://careers.wtwco.com/sitemap.xml"
 ROOT = "https://careers.marsh.com/global/en/"
 ROLES = re.compile(
     r"\b(?:actuar\w+|graduate|trainee|pricing|valuation|reserving|risk|insurance|broking|analyst|consultant|consulting|internship|intern|underwriting)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 

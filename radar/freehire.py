@@ -3,10 +3,11 @@
 import re
 from datetime import date
 from urllib.parse import urlencode
+
 from radar.boards import closing_date
 from radar.collect import health
 from radar.core import clean, excluded_employer, key, match, sourced_date, today
-from radar.employers import required, INVALID
+from radar.employers import INVALID, required
 from radar.http_client import Client, FetchError
 
 NAME = "Freehire"
@@ -29,7 +30,7 @@ QUERIES = (
 BOARDS = {"linkedin": "LinkedIn", "jobstreet": "JobStreet", "kalibrr": "Kalibrr"}
 FOCUS = re.compile(
     r"\b(?:financial services|bank\w*|risk|analytics|credit|insurance|asuransi|consulting|finance|financing|fintech|multifinance|data analysis|perbankan|kredit|pembiayaan)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -51,16 +52,21 @@ def listing(post):
     company = required(post["company"])
     title = required(post["title"])
     location = required(post["location"])
+    if any(
+        len(value) > 240 or re.search(r"@|https?://|[<>]", value)
+        for value in (company, title, location)
+    ):
+        raise ValueError
     if excluded_employer(company) or re.search(
         r"\b(?:vifx?|viction|vplus|victory international|forex|futures|berjangka)\b|\.(?:com|net|org)$",
         company,
-        re.I,
+        re.IGNORECASE,
     ):
         return None
     if re.search(
         r"mandarin|tele.?collection|it support|insurance consultant|insurance advisor|sales|frontliner|teller",
         title,
-        re.I,
+        re.IGNORECASE,
     ):
         return None
     reality = post["reality"]
@@ -81,14 +87,16 @@ def listing(post):
     if len(desc) < 100 or re.search(
         r"\b(?:commission only|komisi tanpa gaji|agen asuransi|insurance agent|door.to.door|marketing officer)\b",
         desc,
-        re.I,
+        re.IGNORECASE,
     ):
         return None
     if re.search(
         r"\b(?:degree in (?:law|accounting or finance)\b|sebagai teller|jurusan (?:hukum|keperawatan)\b)",
         desc,
-        re.I,
-    ) and not re.search(r"mathematics|matematika|semua jurusan|any major", desc, re.I):
+        re.IGNORECASE,
+    ) and not re.search(
+        r"mathematics|matematika|semua jurusan|any major", desc, re.IGNORECASE
+    ):
         return None
     deadline = closing_date(desc)
     if deadline and deadline < today().isoformat():
@@ -132,7 +140,7 @@ def listing(post):
             re.search(
                 r"\b(?:mathematics|matematika|any major|all majors|semua jurusan)\b",
                 desc,
-                re.I,
+                re.IGNORECASE,
             )
         ),
         deadline=deadline,
@@ -153,14 +161,14 @@ def search(client=None):
     try:
         for term in QUERIES:
             query = urlencode(
-                dict(
-                    q=term,
-                    q_fields="title",
-                    countries="ID",
-                    countries_only="true",
-                    limit=40,
-                    description_format="text",
-                )
+                {
+                    "q": term,
+                    "q_fields": "title",
+                    "countries": "ID",
+                    "countries_only": "true",
+                    "limit": 40,
+                    "description_format": "text",
+                }
             )
             response = client.for_feed(
                 BASE + "api/v1/agent/jobs/search?" + query
@@ -194,6 +202,18 @@ def search(client=None):
         issue = err
     except INVALID:
         issue = FetchError("parse_error")
+    # Count groups rather than copies. Require a single listing to support both
+    # signals so a newer repost never inherits a different ad's requirements.
+    graduate = {
+        key(row) for row in rows.values() if row["experienceSignal"] == "graduate"
+    }
+    aligned = {
+        key(row)
+        for row in rows.values()
+        if row["experienceSignal"] == "graduate"
+        and row["degreeSignal"]
+        and not row["staleListing"]
+    }
     via = {
         name: len({key(row) for row in rows.values() if row["publisher"] == name})
         for name in BOARDS.values()
@@ -201,6 +221,8 @@ def search(client=None):
     return list(rows.values()), dict(
         health(len(seen), issue),
         viaPublisher=via,
+        indexGraduate=len(graduate),
+        indexRecentDegree=len(aligned),
         completedQueries=completed,
         invalidRows=invalid,
     )

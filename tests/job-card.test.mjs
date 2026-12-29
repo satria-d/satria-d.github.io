@@ -72,3 +72,11 @@ test('Jooble credits publishers without treating an update as a posting date', (
   assert.equal(node.querySelector('.date-detail'),null);
   assert.doesNotMatch(card({...job,publisher:'<img src=x>',updatedOn:{}}).textContent,/Penerbit|Diperbarui penyedia/);
 });
+
+test('Indirect publisher and stale notice stay visible on an index lead', () => {
+  const node = card({...astra, source:'Freehire', verification:'snippet', evidence:undefined,
+    publisher:'LinkedIn', staleListing:true});
+  assert.match(node.textContent,/Penerbit LinkedIn/);
+  assert.match(node.textContent,/Iklan lama/);
+  assert.match(node.textContent,/Ringkasan Freehire/);
+});

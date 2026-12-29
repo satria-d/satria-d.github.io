@@ -361,3 +361,17 @@ test('BCA national programs keep both URLs and the bank placement list', () => {
   }
   assert.equal(normalized([direct,{...listing,location:'Bali'}],now).length,2);
 });
+
+test('Syndicated programme variants count once without merging other locations or promoting snippets', () => {
+  const a = {...sample[0], title:'Actuarial Modelling Intern', source:'Freehire', company:'Prudential Syariah',
+    url:'https://freehire.me/jobs/one', verification:'snippet', experienceSignal:'graduate'};
+  const b = {...a, title:'Actuary Modelling Intern', url:'https://freehire.me/jobs/two'};
+  const rows = normalized([a,b],now);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].links.length,2);
+  assert.equal(filterJobs(rows,{experience:'graduate'}).length,0);
+  assert.equal(normalized([a,{...b,location:'Bandung'}],now).length,2);
+  const credit = {...a, title:'Credit Analyst (English Speaker)', company:'Nityo Infotech'};
+  assert.equal(normalized([credit,{...b,company:'Nityo Infotech Indonesia',
+    title:'Credit Analyst (English Proficiency Required)'}],now).length,1);
+});

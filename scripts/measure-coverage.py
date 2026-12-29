@@ -50,7 +50,7 @@ def main():
     # Explicit allowlist; never emit titles, job descriptions, URL, exceptions or credentials.
     metrics = [
         "source", "status", "http", "reason", "stage", "cooldown", "found",
-        "discovered", "checked", "viaPublisher", "completedQueries", "invalidRows", "estimatedUnique", "categories", "exclusive", "experience",
+        "discovered", "checked", "viaPublisher", "indexGraduate", "indexRecentDegree", "completedQueries", "invalidRows", "estimatedUnique", "categories", "exclusive", "experience",
     ]
     print("DIAGNOSTIC", json.dumps({
         "history": "empty (no production data)",
