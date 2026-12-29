@@ -69,6 +69,12 @@ json.dump(data,open(p,'w'))
     assert.deepEqual(await readdir(join(cwd, 'web')), ['data.enc.json']);
     if (result.status === 0)
       assert.match(result.stdout, /SYNC_COUNTS .*"jooble":/);
+    if (code.includes('viaPublisher')) {
+      const report = JSON.parse(result.stdout.split('SYNC_COUNTS ')[1].split('\n')[0]);
+      assert.deepEqual(report.jooble.publishers, { LinkedIn: 1 });
+      assert.deepEqual(report.jooble.issues, { id: 4 });
+      assert.equal(report.jooble.partial, 1);
+    }
     return result.status;
   }
   for (const [code, password] of [
@@ -100,6 +106,9 @@ json.dump(data,open(p,'w'))
     ),
     0,
   );
+  assert.equal(await execute(
+    "data['sources']=[{'source':'Jooble Indonesia','partial':True,'status':'parse_error','found':1,'viaPublisher':{'LinkedIn':1,'Kalibrr':-1,'other':4},'issues':{'link':data['jobs'][0]['title'],'id':4}}]",
+  ), 0);
   const next = await open(JSON.parse(await readFile(path, 'utf8')), key);
   assert.equal(next.jobs.length, 3);
   assert.deepEqual(next.jobs.slice(0, 2), previous.jobs);

@@ -96,7 +96,7 @@ def rank(title, company):
     ):
         return
     if re.search(
-        r"\b(?:agcn|operations? strategist analyst|market operations?|data intern)\b",
+        r"\b(?:agcn|operations? strategist analyst|market operations?|data intern|reconciliation|rekonsiliasi)\b",
         title,
     ):
         return 1

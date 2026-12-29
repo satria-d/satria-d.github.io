@@ -102,6 +102,9 @@ BOARDS = {
     "BCA": ["https://karir.bca.co.id/candidate/id/career?experience=Fresh+Graduate"],
     "Xendit · Karier": ["https://job-boards.greenhouse.io/xendit"],
 }
+# Reserve one of the five list requests for the early-careers board.
+STUDENTS = "https://jobs.sea.deloitte.com/go/Students/4636010/?location=jakarta"
+BOARDS["Deloitte"] = [BOARDS["Deloitte"][0], STUDENTS, *BOARDS["Deloitte"][1:-1]]
 CLOSED = re.compile(
     r"no longer accepting applications|tidak lagi menerima lamaran|lowongan ini (?:telah|sudah) ditutup|this job (?:was|is|has been) closed|job (?:has expired|is no longer available)",
     re.IGNORECASE,
@@ -430,7 +433,9 @@ def collect_source(name, old, offset, limit=None):
             links = {
                 urljoin(board, a["href"]) for a in soup.select("a[href*=startrow]")
             }
-            boards[1:] = [page for page in boards[1:] if page in links]
+            boards[1:] = [
+                page for page in boards[1:] if page in links or page == STUDENTS
+            ]
         if name == "Kalibrr":
             summaries.update(cards(soup, board))
         recognized = empty

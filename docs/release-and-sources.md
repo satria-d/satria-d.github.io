@@ -48,3 +48,20 @@ Empat dari delapan posisi berdetail menunjukkan jalur lulusan baru secara ekspli
 ## Cara mengulangi
 
 Gunakan lingkungan uji terpisah. Jalankan tes di README. Untuk pengukuran publik tanpa data pemilik gunakan `python scripts/measure-coverage.py --employer-check`. Tambahkan `--include-paused Kalibrr` hanya setelah jendela jeda berakhir dan izin sesuai. Skrip melaporkan angka agregat. Untuk pengujian produksi jalankan `python scripts/check-live.py` di revisi yang sedang disajikan setelah memasang Playwright dan Chromium. Uji JobSpy terpisah menggunakan wheel python-jobspy 1.5.0 dengan SHA-256 `83deebd0e50493cec0f2211b522a341a161b70db208e935806b2c6802f13d053` dan `python scripts/check-routes.py` tanpa akses rahasia. Pemicu sementara dihapus setelah uji.
+
+## Pemeriksaan ulang 29 Desember 2026 WIB
+
+### Produksi setelah rilis
+
+Semua 18 eksekusi terjadwal sejak rilis sampai [29 Desember 14.25 WIB](https://github.com/satria-d/satria-d.github.io/actions/runs/52472709489) selesai. Pada putaran terakhir 17 dari 18 sumber yang dicoba berhasil penuh. Terlihat 56 URL dan 55 kelompok, enam bertanggal dalam tujuh hari. Angka per putaran tidak mewakili isi arsip. Aset utama dan salinan terenkripsi yang diunduh dari situs cocok dengan main 6d4d8f0. Uji lokal Chromium memakai respons tersebut di tiga ukuran. Akses langsung Chromium ke situs terputus sehingga pemeriksaan jaringan dilakukan terpisah.
+
+Jooble muncul di sembilan putaran. Sebanyak 72 permintaan menyelesaikan 72 kueri dengan 2.585 baris dan 166 baris dilewati. [Putaran terakhir dengan hasil Jooble](https://github.com/satria-d/satria-d.github.io/actions/runs/52243968603) menghasilkan sepuluh kelompok eksklusif. Log lama tidak menjelaskan alasan semua jeda. Kesalahan satu baris dapat memicu jeda hingga 72 jam walaupun semua kueri selesai. PR ini menjaga peringatan kesalahan data dan waktu keberhasilan penuh sebelumnya, sambil mempertahankan jendela enam jam bagi hasil parsial Jooble, Lokr dan Fungsi.id yang menyelesaikan semua kueri dan menghasilkan rekaman valid. Kegagalan transportasi dan instruksi waktu tunggu tetap didahulukan. Hanya angka dari daftar tetap yang dicatat, termasuk status konfigurasi dan jeda Jooble. Kode baru diuji tanpa kredensial produksi.
+
+### Sampel publik independen
+
+Uji lokal menggunakan 19 sumber terpilih tanpa arsip, email, Jooble, Lokr atau Fungsi.id. Gabungkan hasil terakhir setiap sumber dengan fungsi coverage. Uji ulang menggunakan respons asli yang disimpan sementara untuk memeriksa kategori dan penggabungan. Waktu pengambilan berbeda. Jangan menambahkan hasil ini ke total produksi.
+
+- Enam sumber pada pengukuran 22 Desember menghasilkan 22 posisi pada 29 Desember sebelum perbaikan. Papan Amartha di Workable menambahkan satu posisi dari 552 entri. Pencocokan rekonsiliasi memerlukan konteks transaksi keuangan.
+- Pencarian umum Deloitte awalnya menghasilkan nol dan peringatan format. Satu dari lima halaman daftar dialokasikan untuk [program mahasiswa dan lulusan](https://jobs.sea.deloitte.com/go/Students/4636010/?location=jakarta). Pemeriksaan sembilan detail menghasilkan empat posisi, dua Graduate Programs dan dua konsultasi. SR&T adalah singkatan divisi. Syarat batas atas pengalaman dibaca terpisah dari minimum. Batas tetap sembilan detail.
+- Sumber lainnya menyumbang EY 8, Amar Bank 3, BCA 3, Zurich 2, GoTo 1 dan ATI 1. Tidak ada kecocokan di Danamon, Ninja Van, Lalamove, Nium atau PayJoy. Dari 45 URL, tiga program nasional BCA muncul juga di Kalibrr. Pencocokan terbatas pada nama program dan penempatan yang diamati. Jumlah menjadi 42 kelompok termasuk 31 dengan detail, 11 hanya ringkasan. Penggabungan kedua mempertahankan 45 URL. Sebelas dari 31 detail menunjukkan jalur lulusan, tanpa menjamin kecocokan jurusan.
+- Kalibrr memberi 14 ringkasan berdeskripsi dari 66 kartu, tujuh ditandai terbuka bagi lulusan baru. LinkedIn melarang ketiga jalur daftar untuk agen ini. JobStreet mengizinkan jalur daftar dalam robots.txt, tetapi satu permintaan daftar aktuaria menghasilkan 403. Tidak dicoba ulang. Tidak ada jalur privat yang diakses.

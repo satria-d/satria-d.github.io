@@ -23,6 +23,7 @@ WORKABLE = {
     ),
     "Techconnect · Karier": ("techconnect", "Techconnect.id"),
     "Cube · Karier": ("cube-asia", "Cube"),
+    "Amartha · Karier": ("amartha", "Amartha"),
 }
 WIDGET = "https://apply.workable.com/api/v1/widget/accounts/"
 INVALID = (KeyError, TypeError, ValueError, AttributeError, IndexError, RecursionError)

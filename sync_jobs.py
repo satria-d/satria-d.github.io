@@ -65,6 +65,26 @@ def collect_one(
         info["retryAfter"] = int(wait) + 1
     if status == "ok":
         info.update(lastSuccess=at, failures=0)
+    elif (
+        status == "parse_error"
+        and accepted
+        and not wait
+        and not info.get("http")
+        and (
+            name == jooble.NAME
+            and info.get("completedQueries") == len(jooble.FAMILIES)
+            or name in indonesia.ENDPOINTS
+            and info.get("completedQueries") == len(indonesia.QUERIES)
+        )
+    ):
+        # A rejected row is not an outage. Preserve the warning and last full
+        # success. Never shorten a server delay or retry within this window.
+        info.update(
+            partial=True,
+            failures=0,
+            lastSuccess=prior.get("lastSuccess"),
+            retryAt=(start + timedelta(hours=6)).isoformat(),
+        )
     elif status != "manual":
         failures = prior.get("failures", 0)
         failures = 1 + (

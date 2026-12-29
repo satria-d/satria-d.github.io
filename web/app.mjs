@@ -614,7 +614,9 @@ function setup() {
         );
       } else {
         const reason =
-          typeof s.status === 'string' && Object.hasOwn(labels, s.status)
+          s.partial === true && s.status === 'parse_error'
+            ? 'Sebagian iklan tidak terbaca'
+            : typeof s.status === 'string' && Object.hasOwn(labels, s.status)
             ? labels[s.status]
             : 'Belum berhasil';
         status.append(
