@@ -12,6 +12,7 @@ from radar import (
     consulting,
     employers,
     finance_feeds,
+    flin,
     freehire,
     indonesia,
     published,
@@ -48,6 +49,7 @@ REMOTE = (
     consulting.WTW,
     consulting.MARSH,
     freehire.NAME,
+    flin.NAME,
     *indonesia.ENDPOINTS,
 )
 
@@ -193,6 +195,8 @@ def rss_row(name, item):
 
 
 def collect_remote(name, old, rotation=0, *, client=None):
+    if name == flin.NAME:
+        return flin.search(client)
     if name == freehire.NAME:
         return freehire.search(client,old)
     if name in (consulting.WTW, consulting.MARSH):

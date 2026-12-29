@@ -18,6 +18,7 @@ from radar.core import (
 
 # Public search pages only. Each employer has an independent host and budget.
 CAREERS = {
+    "KPMG": ("https://careersatadvisory.kpmg.co.id/search/", 1),
     "EY": ("https://careers.ey.com/ey/search/", 4),
     "Deloitte": ("https://jobs.sea.deloitte.com/search/", 5),
     "Zurich": ("https://www.careers.zurich.com/search/", 1),
@@ -27,6 +28,7 @@ CAREERS = {
 # Local ceilings. Never replace stricter site directives or Retry-After.
 LIMITS = {
     **{name: (4, 9) for name in CAREERS},
+    "KPMG": (6, 5),
     "LinkedIn": (4, 6),
     "JobStreet": (4, 6),
     "Glints": (3, 44),
@@ -37,6 +39,7 @@ LIMITS = {
     "Xendit · Karier": (3, 8),
 }
 PATHS = {
+    "KPMG": r"/job/Jakarta-[a-zA-Z0-9-]+/\d+",
     "EY": r"/ey/job/Jakarta-[^/]+/\d+",
     "Deloitte": r"/job/Jakarta-[^/]+/\d+",
     "Zurich": r"/job/Jakarta-[^/]+/\d+",
@@ -243,6 +246,8 @@ def danamon(soup):
 
 def career_priority(label):
     title = clean(re.sub(r"[-–—/&]+", " ", function_title(label))).lower()
+    if re.search(r"\btalent pool\b", title):
+        return None
     if SENIOR.search(title) or re.search(
         r"\b(?:tax|experienced|medical|doctor|erp|sap|technical consultant)\b", title
     ):

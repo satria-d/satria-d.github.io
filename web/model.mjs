@@ -95,11 +95,13 @@ function sameRegion(place, region) {
 const indexes = new Set(['Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
 function needsReview(j, now) {
   if (j.talentPool || j.staleListing || j.publisherClosed) return true;
-  if (!indexes.has(j.source)) return false;
+  const direct = ['FLIN', 'KPMG'].includes(j.source);
+  if (!direct && !indexes.has(j.source)) return false;
   function recent(value, limit) {
     const age = daysAgo(calendarDay(text(value).slice(0, 10)), now);
     return Number.isFinite(age) && age >= 0 && age <= limit;
   }
+  if (direct) return !recent(j.lastVerified, 7);
   if (j.lastVerified && !recent(j.lastVerified, 7)) return true;
   if (j.source === 'Jooble Indonesia') return !recent(j.updatedOn, 14);
   if (j.source === 'Freehire' && !recent(j.publisherSeen, 7)) return true;

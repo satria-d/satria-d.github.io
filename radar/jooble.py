@@ -22,15 +22,16 @@ FAMILIES = (
     ("risk analyst", "risk management", "credit risk", "market risk"),
     ("credit analyst", "analis kredit", "credit reviewer", "credit analyst"),
     ("data analyst", "business intelligence", "data analyst", "business intelligence"),
-    ("business intelligence", "data analyst", "investment banking", "data analyst"),
+    ("actuarial analyst", "actuarial modelling", "actuarial valuation", "data analyst"),
 )
 
 
 def searches(rotation=0):
     index = rotation % 4
     city = ("Bandung", "Jakarta", "Indonesia", "Bandung")[index]
+    local_query = 7 if index == 3 else 6
     return [
-        (terms[index], city if i == 7 else "Indonesia")
+        (terms[index], city if i == local_query else "Indonesia")
         for i, terms in enumerate(FAMILIES)
     ]
 
@@ -145,6 +146,7 @@ def search(key, rotation=0):
                 try:
                     job = listing(row, withdrawals)
                     complete += 1
+                    counts["usable"] += 1
                     if job and key.lower() not in str(job).lower():
                         counts["matched"] += 1
                         results.setdefault(job["listingId"], job)
@@ -185,6 +187,7 @@ def search(key, rotation=0):
         "apiRequests": client.api_requests,
         "completedQueries": counts["completed"],
         "invalidRows": sum(issues.values()),
+        "usableRows": counts["usable"],
         "issues": dict(issues),
         "matchedRows": counts["matched"],
         "repeatedIds": counts["matched"] - len(results),

@@ -400,3 +400,17 @@ test('Old aggregator leads remain searchable outside active and archived scopes'
     assert.equal(metrics(rows,now).active,1);
   }
 });
+
+test('Undated employer listings require recent direct verification, preserving the archive', () => {
+  const now = new Date('2026-12-30T05:00:00Z');
+  for (const source of ['FLIN', 'KPMG']) {
+    const listing = {company:source,source,title:'Risk Analyst',verification:'verified'};
+    for (const lastVerified of [undefined, '2026-12-22T05:00:00Z']) {
+      const rows = normalized([{...listing,lastVerified}], now);
+      assert.equal(filterJobs(rows,{},now).length,0);
+      assert.equal(filterJobs(rows,{scope:'review'},now).length,1);
+      assert.equal(filterJobs(rows,{scope:'closed'},now).length,0);
+    }
+    assert.equal(filterJobs(normalized([{...listing,lastVerified:'2026-12-30T01:00:00Z'}],now),{},now).length,1);
+  }
+});
