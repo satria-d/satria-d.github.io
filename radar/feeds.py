@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 from defusedxml import ElementTree
 
-from radar import finance_feeds, indonesia, published, talentics
+from radar import employers, finance_feeds, indonesia, published, talentics
 from radar.collect import collect_feed, health
 from radar.core import clean, eligible_location, match, sourced_date, today, url_of
 from radar.http_client import Client, FetchError, origin
@@ -28,6 +28,8 @@ RSS = {
 }
 JOBICY = "https://jobicy.com/api/jobs"
 REMOTE = (
+    employers.ALLIANZ,
+    *employers.WORKABLE,
     talentics.NAME,
     "StraitsX · Karier",
     *RSS,
@@ -179,7 +181,11 @@ def rss_row(name, item):
     )
 
 
-def collect_remote(name, old, rotation=0):
+def collect_remote(name, old, rotation=0, *, client=None):
+    if name == employers.ALLIANZ:
+        return employers.allianz()
+    if name in employers.WORKABLE:
+        return employers.workable(name, client or Client(4))
     if name == talentics.NAME:
         return talentics.search()
     if name == "StraitsX · Karier":

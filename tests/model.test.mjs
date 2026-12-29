@@ -328,3 +328,36 @@ test('Equivalent location suffix and StraitsX alias prefer a direct verified lin
   assert.equal(rows[0].experienceSignal,'two_years');
   assert.equal(normalized([job,{...direct,title:'Banking Operations Intern (Treasury)'}],now).length,2);
 });
+
+test('Workable employer aliases preserve direct posting and aggregator links', () => {
+  const base = { title: 'Treasury Support', location: 'West Jakarta', verification: 'verified', match: 90 };
+  const rows = normalized([
+    { ...base, company: 'Funding Societies', source: 'Fungsi.id', url: 'https://fungsi.id/treasury' },
+    { ...base, company: 'Funding Societies | Modalku Group', source: 'Funding Societies · Karier', url: 'https://apply.workable.com/j/EXAMPLE1' },
+  ], now);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, 'Funding Societies · Karier');
+  assert.equal(rows[0].links.length, 2);
+});
+
+test('SR&T is a division, while Sr and Senior remain excluded', () => {
+  const titles = ['SR&T - Amplify Program', 'SR&T Senior Analyst', 'Sr. Analyst'];
+  const rows = titles.map((title) => ({ ...sample[0], title }));
+  assert.deepEqual(filterJobs(rows).map(j => j.title), [titles[0]]);
+});
+
+test('BCA national programs keep both URLs and the bank placement list', () => {
+  const direct = {company:'BCA', source:'BCA', title:'Credit Analyst Program',
+    url:'https://example.org/direct', verification:'verified',
+    location:'Bandung Jakarta Medan Semarang Surabaya'};
+  const listing = {...direct, source:'Kalibrr', company:'PT Bank Central Asia Tbk',
+    url:'https://example.org/listing', verification:'snippet', location:'Jakarta'};
+  for (const pair of [[listing,direct], [direct,listing]]) {
+    const rows = normalized(pair,now);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].links.length,2);
+    assert.equal(rows[0].location,direct.location);
+    assert.equal(rows[0].url,direct.url);
+  }
+  assert.equal(normalized([direct,{...listing,location:'Bali'}],now).length,2);
+});

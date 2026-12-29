@@ -42,6 +42,13 @@ def enrich(row, url, title, company):
         or str(row.get("id")) != fields[2]
     ):
         return None
+    geo = row.get("googleLocation") or {}
+    components = geo.get("addressComponents") if isinstance(geo, dict) else None
+    if components is not None and (
+        not isinstance(components, dict)
+        or components.get("country") not in ("Indonesia", "ID")
+    ):
+        return None
     end = row.get("applicationEndDate")
     if end:
         if not sourced_date(end):
@@ -57,8 +64,7 @@ def enrich(row, url, title, company):
         evidence = clean(BeautifulSoup(desc, "html.parser").get_text(" "))
         if evidence:
             extra["evidence"] = evidence[:1800]
-    if row.get("isOpenToFreshGrads") is True:
-        extra["listingGraduate"] = True
+    extra["listingGraduate"] = row.get("isOpenToFreshGrads") is True
     # activationDate may represent a renewal. It is not a posting date.
     return extra
 
@@ -113,6 +119,9 @@ def parse_card(heading, url, metadata=None):
             extra = enrich(metadata, url, title, company)
             if extra is None:
                 return {}
+        extra["listingEntry"] = bool(
+            re.search(r"entry[ -]level|junior, apprentice", body, re.I)
+        )
         hint = " Fresh graduates welcome" if extra.get("listingGraduate") else ""
         fit = match(title, body + " " + extra.get("evidence", "") + hint, place)
         if not fit:

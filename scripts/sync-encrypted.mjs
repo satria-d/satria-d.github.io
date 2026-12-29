@@ -123,12 +123,21 @@ try {
   // Only bounded numeric counters from this run. No records or free text.
   const stats = (row, fields) => Object.fromEntries(fields.flatMap(k =>
     Number.isSafeInteger(row?.[k]) && row[k] >= 0 ? [[k, row[k]]] : []));
-  const jooble = data.sources.find(s => s.source === 'Jooble Indonesia' && !s.cooldown);
+  const source = data.sources.find(s => s.source === 'Jooble Indonesia');
+  const jooble = source?.cooldown ? undefined : source;
   console.log('SYNC_COUNTS ' + JSON.stringify({
     ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
       'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals']),
-    jooble: stats(jooble, ['apiRequests', 'completedQueries', 'checked', 'matchedRows',
-      'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive']),
+    jooble: {
+      configured: Number(!!source),
+      cooldown: Number(source?.cooldown === true),
+      partial: Number(jooble?.partial === true),
+      ...stats(jooble, ['apiRequests', 'completedQueries', 'checked', 'matchedRows',
+        'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive', 'http']),
+      issues: stats(jooble?.issues, ['missing_company', 'missing_snippet', 'missing_link',
+        'missing_location', 'missing_title', 'link', 'row', 'id', 'type', 'other']),
+      publishers: stats(jooble?.viaPublisher, ['JobStreet', 'LinkedIn', 'Kalibrr']),
+    },
   }));
   console.log('Sync complete. Encrypted history checked.');
 } catch {

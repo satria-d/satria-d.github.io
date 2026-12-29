@@ -121,10 +121,10 @@ DURATION = re.compile(
     r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
 )
 GRADUATE = re.compile(
-    r"\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
+    r"\b(?:amplify program(?:me)?|gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
 )
 ADVISORY = re.compile(
-    r"\b(?:(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
+    r"\b(?:m a transaction diligence|(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
 )
 PROGRAM = re.compile(
     GRADUATE.pattern
@@ -155,6 +155,11 @@ def finance_category(title, description=""):
         return "Risk & Kredit"
     if re.search(r"\bunderwrit|seleksi risiko asuransi", title):
         return "Underwriting"
+    if re.search(r"\b(?:reconciliation|rekonsiliasi)\b", title) and re.search(
+        r"\b(?:payments?|pembayaran|loans?|pinjaman|bank|banking|merchant|settlement|lending|repayments?|installments?|angsuran)\b",
+        title + " " + description,
+    ):
+        return "Perbankan"
     if TECHNICAL.search(title) and (
         INSURANCE.search(title)
         or re.search(
@@ -206,7 +211,14 @@ NEGATIVE = re.compile(
 )
 
 
+def function_title(title):
+    # Deloitte division abbreviation, not the seniority abbreviation "Sr".
+    return re.sub(r"^sr\s*&\s*t\b", "srt", clean(title).lower())
+
+
 def match(title, description, location):
+    title = function_title(title)
+    description = clean(description).replace("\u200b", " ")
     title, description, location = (
         clean(x).lower() for x in (title, description, location)
     )
@@ -236,10 +248,10 @@ def match(title, description, location):
         return None
     # Portal tags like "Min. Fresh Grad" can precede a student-only requirement.
     if re.search(
-        r"\b(?:currently enrolled in|must (?:be (?:an? )?)?(?:currently enrolled|active student)|min(?:imum)?\.? university student|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
+        r"\b(?:currently enrolled in|currently studying (?:in |towards? |for )|sedang menempuh (?:pendidikan|studi)|must (?:be (?:an? )?)?(?:currently enrolled|active student)|min(?:imum)?\.? university student|wajib (?:berstatus )?mahasiswa aktif|mahasiswa aktif saja|students only)\b",
         description,
     ) and not re.search(
-        r"\b(?:or|atau|and|dan|maupun) (?:an? )?(?:fresh[ -]*grad|recent graduate|lulusan baru)"
+        r"\b(?:or|atau|and|dan|maupun) (?:an? )?(?:fresh[ -]*grad|recent graduate|lulusan baru|recently completed)"
         r"|\b(?:fresh[ -]*grad\w*|recent graduates?|lulusan baru) (?:or|atau|are welcome|welcome|dipersilakan)\b",
         description,
     ):
@@ -249,7 +261,7 @@ def match(title, description, location):
         description,
     ):
         return None
-    title = clean(re.sub(r"[-–—/&]+", " ", title))
+    title = clean(re.sub(r"[-–—/&,]+", " ", title))
     if re.search(
         r"\b(?:sales|telesales|telemarketing|banking advisor|insurance agent|agen asuransi)\b",
         title,
@@ -274,6 +286,19 @@ def match(title, description, location):
     description = re.sub(
         r"\b(?:satu|one|dua|two|tiga|three|four|empat|five|lima)(?=\s*(?:-|–|to|sampai)\s*\d+\s*(?:years?|tahun))",
         lambda m: NUMBERS[m[0]],
+        description,
+    )
+    # "Less than one year" is a cap, not a request for one full year.
+    description = re.sub(
+        r"\b(?:less than 1 year|kurang dari 1 tahun)(?= (?:of )?(?:work |working )?(?:experience|pengalaman))",
+        "up to 1 year",
+        description,
+    )
+    # A graduate scheme can accept applicants below three years. Remove only
+    # that ceiling so a separate mandatory minimum still wins.
+    description = re.sub(
+        r"(?<!no )(?<!not )\b(?:less than|under|fewer than) ([23]) years? (?:of )?(?:full[- ]time )?(?:work |working |professional )?experience\b",
+        lambda m: f"up to {int(m[1]) - 1} years of experience",
         description,
     )
     # Keep upper bounds separate from mandatory minimum experience.
@@ -377,6 +402,28 @@ def match(title, description, location):
         category = "MT / ODP"
     elif finance:
         category = finance
+    elif re.search(
+        r"\b(?:agcn|broking) intern\b|\bintern (?:agcn|broking)\b", title
+    ) and INSURANCE.search(description):
+        category = "Asuransi"
+    elif re.search(
+        r"\b(?:operations? strategist analyst|market operations?)\b", title
+    ) and re.search(
+        r"credit|collection|lending|banking|treasury|derivative", description
+    ):
+        category = "Perbankan"
+    elif re.search(
+        r"\bclaims? support (?:intern|analyst|officer)\b", title
+    ) and INSURANCE.search(description):
+        category = "Asuransi"
+    elif re.search(
+        r"\b(?:operations? performance management|data intern|data visualization|data officer)\b",
+        title,
+    ) and re.search(
+        r"dashboard|data analy|data science|sql|visualisation|visualization",
+        description,
+    ):
+        category = "Data & BI"
     elif ADVISORY.search(title):
         category = "Consulting & Advisory"
     elif re.search(
@@ -421,7 +468,10 @@ def match(title, description, location):
     # Positive years or professional qualifications override ambiguous graduate hints.
     graduate = bool(
         re.search(
-            r"\b(?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru) "
+            r"\bgraduates who have completed an accredited university degree\b"
+            r"|\beligibility\s*:\s*recent graduates? (?:from |\(class of )?20\d{2}\s*[-–]\s*20\d{2}\)? with up to [12] years? of experience\b"
+            r"|\b(?:requirements?|qualifications?)\s*:?\s*fresh graduates? with (?:a |an )?(?:bachelor.s |master.s )?degree\b"
+            r"|\b(?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru) "
             r"(?:(?:are|is) )?(?:welcome|encouraged to apply|can apply|may apply|eligible to apply|dapat melamar|dipersilakan|diperbolehkan)\b"
             r"|\b(?:open to|terbuka (?:untuk|bagi)|menerima) (?:fresh[ -]*grad(?:uate)?s?|recent graduates?|new graduates?|lulusan baru)\b"
             r"|\b(?:no (?:prior |previous |professional )?experience (?:is )?(?:required|necessary)|tanpa pengalaman kerja)\b",
@@ -429,6 +479,10 @@ def match(title, description, location):
         )
         or re.search(
             r"\b(?:fresh[ -]*grad(?:uate)?s?|lulusan baru) (?:are )?(?:also )?(?:welcome|welcomed|encouraged|dipersilakan|dipersilahkan|dapat mendaftar|boleh melamar)\b|\b0\s*[-–]\s*[12] (?:years?|tahun) (?:of )?(?:work )?experience\b",
+            description,
+        )
+        or re.search(
+            r"\b(?:ideal for fresh graduates?|student or recent graduate|currently pursuing or recently completed a degree|fresh graduates? or (?:individuals|candidates) with (?:less than|up to) [12] years?)\b",
             description,
         )
         or re.search(
@@ -627,6 +681,10 @@ def key(job):
     location = normalized("location")
     if location == "indonesia kota tidak disebut":
         location = "indonesia"
+    if company == "bank central asia":
+        company = "bca"
+    if company == "funding societies modalku group":
+        company = "funding societies"
     if company == "straitsx fazz group":
         company = "straitsx"
     city = re.sub(
@@ -652,6 +710,18 @@ def key(job):
     ):
         title = clean(re.sub(r"[\W_]+", " ", job["title"][: suffix.start()].lower()))
     title = re.sub(r"\bprogramme\b", "program", title)
+    # Kalibrr lists the Jakarta office for these nationwide BCA cohorts.
+    # Keep the original location and every URL in the encrypted history.
+    if company == "bca" and job.get("source") in {"BCA", "Kalibrr"}:
+        if (
+            title
+            in {"management development program mdp", "wealth management program wmp"}
+            and city in {"indonesia", "jakarta"}
+        ) or (
+            title == "credit analyst program"
+            and city in {"bandung jakarta medan semarang surabaya", "jakarta"}
+        ):
+            city = "bca program"
     return "|".join((company, title, city))
 
 

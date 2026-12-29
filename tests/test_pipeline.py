@@ -147,7 +147,7 @@ class HTTP(unittest.TestCase):
 
 @patch(
     "sync_jobs.collect_remote",
-    new=lambda *args: ([], {"status": "unavailable", "checked": 0}),
+    new=lambda *args, **kwargs: ([], {"status": "unavailable", "checked": 0}),
 )
 class History(unittest.TestCase):
     def test_expiry_and_ambiguous_page(self):
@@ -290,7 +290,7 @@ class SourceRegression(unittest.TestCase):
 
     @patch(
         "sync_jobs.collect_remote",
-        new=lambda *args: ([], {"status": "ok", "checked": 0}),
+        new=lambda *args, **kwargs: ([], {"status": "ok", "checked": 0}),
     )
     def test_single_failed_source_with_healthy_feed(self):
         with tempfile.TemporaryDirectory() as d:

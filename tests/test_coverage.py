@@ -303,7 +303,7 @@ class Feeds(unittest.TestCase):
             "lastSync": "2019-01-01",
         }
 
-        def remote(name, old):
+        def remote(name, old, **kwargs):
             return [], {"status": "ok" if name == "Himalayas" else "unavailable"}
 
         with (

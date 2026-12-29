@@ -11,6 +11,7 @@ from radar.core import (
     SENIOR,
     clean,
     finance_category,
+    function_title,
     match,
     today,
 )
@@ -131,6 +132,24 @@ def date_id(value):
         return None
 
 
+def closing_date(text):
+    found = re.search(
+        r"\b(?:application deadline|closing date|deadline|batas akhir (?:pendaftaran|lamaran))\s*[:\-]?\s*(\d{1,2} [a-z]+ \d{4})\b",
+        text,
+        re.I,
+    )
+    if found:
+        day = found[1]
+        if parsed := date_id(day):
+            return parsed
+        for fmt in ("%d %B %Y", "%d %b %Y"):
+            try:
+                return datetime.strptime(day, fmt).date().isoformat()
+            except ValueError:
+                continue
+        raise ValueError
+
+
 def bca(soup):
     title = soup.find("h1")
     if not title:
@@ -223,12 +242,16 @@ def danamon(soup):
 
 
 def career_priority(label):
-    title = clean(re.sub(r"[-–—/&]+", " ", label)).lower()
+    title = clean(re.sub(r"[-–—/&]+", " ", function_title(label))).lower()
     if SENIOR.search(title) or re.search(
         r"\b(?:tax|experienced|medical|doctor|erp|sap|technical consultant)\b", title
     ):
         return None
-    if PROGRAM.search(title) or finance_category(title):
+    if (
+        PROGRAM.search(title)
+        or finance_category(title)
+        or re.search(r"\b(?:reconciliation|rekonsiliasi)\b", title)
+    ):
         return -1
     if ADVISORY.search(title) or re.search(
         r"\b(?:data analytics|data analyst|business intelligence|business analyst|analyst|reporting|junior consultant)\b",
@@ -300,13 +323,26 @@ def employer_job(name, url, soup):
         or dates.get("postedAt", "") > today().isoformat()
     ):
         return
+    # Long employer introductions can push requirements past the display limit.
+    evidence = description[:3500]
+    if len(description) > 3500:
+        sections = list(
+            re.finditer(
+                r"\b(?:eligibility|requirements|qualifications|what we look for|what you bring)\b",
+                description,
+                re.IGNORECASE,
+            )
+        )
+        if sections and sections[-1].start() >= 1700:
+            start = sections[-1].start()
+            evidence = description[:1450] + " […] " + description[start : start + 2045]
     return dict(
         url=url,
         title=title,
         company=company,
         source=name,
         location=location,
-        evidence=description[:3500],
+        evidence=evidence,
         closed=False,
         verification="verified",
         **dates,

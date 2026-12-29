@@ -138,8 +138,10 @@ export function normalized(jobs, now = new Date()) {
     const company =
       identityPart(j.company)
         .replace(/^straitsx fazz group$/, "straitsx")
+        .replace(/^funding societies modalku group$/, 'funding societies')
         .replace(/^pt /, '')
-        .replace(/(?: (?:persero|tbk|ltd|limited))+$/, '') || j.company;
+        .replace(/(?: (?:persero|tbk|ltd|limited))+$/, '')
+        .replace(/^bank central asia$/, 'bca') || j.company;
     let region = identityPart(j.location)
       .replace(/^indonesia kota tidak disebut$/, 'indonesia')
       .replace(/ (?:indonesia|id)$/, '')
@@ -161,6 +163,14 @@ export function normalized(jobs, now = new Date()) {
       ? j.title.replace(/\((?:kota )?jakarta(?: pusat| selatan| utara| timur| barat)?\)\s*$/i, '')
       : j.title;
     const title = identityPart(jobTitle).replace(/\bprogramme\b/g, 'program');
+    // The Jakarta office and national placement list refer to the same cohort.
+    if (company === 'bca' && ['BCA', 'Kalibrr'].includes(j.source)) {
+      if ((['management development program mdp', 'wealth management program wmp'].includes(title)
+           && ['jakarta', 'indonesia'].includes(region)) ||
+          (title === 'credit analyst program' &&
+           ['jakarta', 'bandung jakarta medan semarang surabaya'].includes(region)))
+        region = 'bca program';
+    }
     const k = JSON.stringify([company, title, region]);
     // Separate same-employer requisitions can have identical display text.
     // Group cross-posts for display only, retaining every attributed URL.
@@ -234,7 +244,7 @@ function recommended(job) {
   return (
     !job.closed &&
     !/\bbnp[\s.-]*paribas\b/i.test(job.company || '') &&
-    !/\b(?:senior|sr|principal|director|manager|managerial|supervisor|head|fellow|fsai|fsa|fcas|manajer|kepala)\b/i.test(job.title || '') &&
+    !/\b(?:senior|sr|principal|director|manager|managerial|supervisor|head|fellow|fsai|fsa|fcas|manajer|kepala)\b/i.test((job.title || '').replace(/^\s*sr\s*&\s*t\b/i, '')) &&
     job.actuarialCredential !== true &&
     job.statusChecked !== true
   );

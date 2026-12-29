@@ -69,7 +69,8 @@ def check(page, server):
           if(mode==='bad')jobs.push(null,{...jobs[0],title:'Added',sources:42,location:{},deadline:'invalid',lastVerified:'invalid'});
           if(mode==='empty')jobs.length=0;
           return JSON.stringify(await seal({jobs,coverage:{successful:1,attempted:2,configured:3,activeUrls:240,estimatedUnique:232,categories:{Aktuaria:3,Perbankan:4},newUrls:2,knownDates:238,explicit:210,graduateSignals:12,uniqueExperience:{graduate:11}},lastSync:'2026-01-01',lastAttempt:'2026-01-01',
-            sources:[{source:'JobStreet',status:'blocked',stage:'robots',reason:'redirect_host',http:403,at:'2026-01-01'},
+            sources:[{source:'Jooble Indonesia',status:'parse_error',partial:true,found:3,apiRequests:8,invalidRows:2,viaPublisher:{LinkedIn:1}},
+             {source:'JobStreet',status:'blocked',stage:'robots',reason:'redirect_host',http:403,at:'2026-01-01'},
              {source:'Himalayas',status:'ok',signals:{'Data & BI':2}},{source:'Example',status:'ok',found:1,exclusive:3,estimatedUnique:5,categories:{Underwriting:2},discovered:42,checked:12},{source:'Glints',status:'manual',manualUrls:['https://glints.com/','https://glints.com/id/']}]},key));
         }""",
             [password, mode],
@@ -184,6 +185,8 @@ def check(page, server):
     page.locator("#empty-reset").click()
     page.locator("#nav-sources").click()
     fits()
+    assert "Sebagian iklan tidak terbaca" in page.locator("#sources").inner_text()
+    assert "1 posisi via Jooble · penerbit LinkedIn" in page.locator("#sources").inner_text()
     assert "403" in page.locator("#sources").inner_text()
     assert "Pengalihan ke host lain" in page.locator("#sources").inner_text()
     assert "1 / 2" in page.locator("#coverage").inner_text()
