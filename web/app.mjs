@@ -538,13 +538,15 @@ function setup() {
         );
       if (!s.cooldown && s.source === 'Kalibrr' && Number.isSafeInteger(s.enriched))
         info.append(el('small', s.enriched + ' ringkasan dengan deskripsi dari halaman daftar'));
-      if (!s.cooldown && s.source === 'Jooble Indonesia') {
+      if (!s.cooldown && ['Jooble Indonesia', 'Freehire'].includes(s.source)) {
         for (const board of ['JobStreet', 'LinkedIn', 'Kalibrr']) {
           const count = s.viaPublisher?.[board];
           if (Number.isSafeInteger(count) && count > 0)
-            info.append(el('small', count + ' posisi via Jooble · penerbit ' + board));
+            info.append(el('small', count + ' posisi via ' + (s.source === 'Freehire' ? 'Freehire' : 'Jooble') + ' · penerbit ' + board));
         }
         const metrics = [
+          [s.indexGraduate, 'posisi dengan sinyal lulusan baru dari agregator'],
+          [s.indexRecentDegree, 'juga menyebut Matematika atau semua jurusan pada iklan yang ditandai baru'],
           [s.apiRequests, 'permintaan API'],
           [s.invalidRows, 'iklan dilewati'],
           [s.repeatedIds, 'ID berulang'],
@@ -853,8 +855,12 @@ export function card(j) {
     article.append(el('small', 'Kartu sumber menandai terbuka bagi lulusan baru. Periksa kualifikasi lengkap.', 'verification'));
   else if (j.source === 'Kalibrr' && j.listingEntry === true)
     article.append(el('small', 'Level pemula di kartu sumber. Penerimaan lulusan baru belum dipastikan.', 'verification'));
-  if (j.source === 'Jooble Indonesia') {
+  if (['Jooble Indonesia', 'Freehire'].includes(j.source)) {
     const metadata = [];
+    if (j.source === 'Freehire') {
+      if (j.staleListing) metadata.push('Iklan lama, cek apakah masih dibuka');
+      if (j.degreeSignal === true) metadata.push('Teks menyebut Matematika atau semua jurusan');
+    }
     if (typeof j.publisher === 'string' && /^[a-zA-Z0-9.-]{2,100}$/.test(j.publisher))
       metadata.push('Penerbit ' + j.publisher);
     if (typeof j.updatedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.updatedOn))
