@@ -1,0 +1,85 @@
+name: Jooble matched sample validation
+on:
+  push:
+    branches: ['work/radar-graduate-recovery']
+    paths: ['.github/workflows/jooble-formats.yml']
+permissions:
+  contents: read
+jobs:
+  count:
+    if: github.run_attempt == 1 && github.event.before == '6f40af83a7f6e0a4c9f57ec2d47a5add27e5b196' && github.repository == 'satria-d/satria-d.github.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 6f40af83a7f6e0a4c9f57ec2d47a5add27e5b196
+          sparse-checkout: |
+            radar
+            requirements.txt
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Count shapes, no raw response or URL
+        env:
+          JOOBLE_ID_KEY: ${{ secrets.JOOBLE_ID_KEY }}
+        shell: python
+        run: |
+          import os, sys, logging, warnings, re, json
+          from collections import Counter
+          from urllib.parse import urlsplit, parse_qs
+          sys.path.insert(0, os.getcwd())
+          from radar import jooble as j
+          logging.disable(logging.CRITICAL)
+          warnings.filterwarnings('ignore')
+          key = os.environ.pop('JOOBLE_ID_KEY', '')
+          if not key:
+              raise SystemExit("Missing configuration")
+          if __import__('datetime').date.today().isoformat() != '2026-12-29':
+              raise SystemExit("Expired diagnostic")
+          count = Counter()
+          original = j.listing
+          def inspect(row, withdrawals=None):
+              try:
+                  value = original(row, withdrawals)
+                  if '/away/' in row['link']:
+                      count['recovered'] += 1
+                      count['matching'] += int(bool(value))
+                      count['withQuery'] += int(bool(urlsplit(row['link']).query))
+                  return value
+              except j.InvalidLink:
+                  if '/away/' in row['link']:
+                      count['held'] += 1
+                      parts = urlsplit(row['link'])
+                      count['fragment'] += int(bool(parts.fragment))
+                      count['strict_id'] += int(bool(re.fullmatch(r'/away/-?[1-9][0-9]{0,18}/?',parts.path)))
+                      for param in parts.query.split('&'):
+                          name,_,value = param.partition('=')
+                          if name in ('ckey','rgn','pos','p','page','sid','age','relb','brelb','scr','elckey','from','utm_source','utm_campaign','utm_medium','searchId','sessionId','jobId','source','id','token','q','url','redirect','aid','cid','tid','job','ref','trk','api','apiKey','key','userId','region','utm_content','utm_term','type','test','search','rank','partner','r','bid','v','clickId','cpc','jobKey','c','lang','mainSearchResultPage','s'):
+                              count['param_'+name]+=1
+                          else:
+                              count['others']+=1
+                          count['alnum']+=int(bool(re.fullmatch('[a-zA-Z0-9_-]{1,160}',value)))
+                          count['opaque']+=int(bool(re.fullmatch('[a-zA-Z0-9_.%+-]{1,300}',value)))
+                  raise
+          j.listing = inspect
+          j.searches = lambda _: [(t,'Indonesia') for t in ('actuarial','risk analyst','management trainee','data analyst')]
+          try:
+              rows, info = j.search(key)
+              from radar.freshness import needs_review
+              from radar.core import key as group, merge, now
+              active = [x for x in rows if not x.get('publisherClosed') and not needs_review(x)]
+              count['unique_before'] = len({group(x) for x in active if '/away/' not in x['url']})
+              count['unique_after'] = len({group(x) for x in active})
+              count['usable_before'] = info['usableRows'] - count['recovered']
+              assert len(merge(merge([], rows, now()),rows,now())) == len(merge([],rows,now()))
+              for x in ('apiRequests','completedQueries','checked','invalidRows','usableRows','http','matchedRows'):
+                  count[x] = int(info.get(x) or 0)
+              print('FORMAT_COUNTS',json.dumps(count,sort_keys=True))
+              if count['completedQueries'] != 4:
+                  raise SystemExit('Stop on incomplete response')
+          except Exception:
+              raise SystemExit('Diagnostic stopped') from None
