@@ -66,6 +66,30 @@ class JoobleQuality(unittest.TestCase):
         )
         self.assertEqual((len(rows), info["status"]), (1, "parse_error"))
 
+    def test_away_requires_matching_id_and_no_external_target(self):
+        url = "https://id.jooble.org/away/-246"
+        for link in (
+            url + "/123", url + "#dest", url + "?url=https://other.example",
+            url + "?next=bad", url + "?ckey=%2F%2Fexample", url + "?p=1&p=2",
+            url.replace(".org", ".org.example"), url.replace("https:", "http:"),
+            url.replace("id.", "bad@id."), url.replace("-246", "%2D246"),
+        ):
+            with self.assertRaises(jooble.InvalidLink):
+                jooble.listing(dict(ROW, link=link))
+        for uid in (None, True, 246, "-0246", -246.0):
+            with self.assertRaises(jooble.InvalidLink):
+                jooble.listing(dict(ROW, link=url, id=uid))
+        away = dict(ROW, link=url + "?ckey=test&p=1")
+        with patch("requests.get", side_effect=AssertionError):
+            item = jooble.listing(away)
+        self.assertEqual((item["url"], item["verification"]), (away["link"], "snippet"))
+        jobs, info = self.collect(batch(away, ROW))
+        self.assertEqual((len(jobs), info["awayRows"], info["invalidRows"]), (1, 8, 0))
+        old = merge([], [jooble.listing(ROW)], now())
+        self.assertEqual(len(merge(old, jobs, now())), 1)
+        protected = [dict(old[0], closed=True)]
+        self.assertEqual(merge(protected, jobs, now()), protected)
+
     def test_diagnostics_are_aggregate_only_and_never_follow_rejected_links(self):
         links = [
             "https://jooble.org/desc/-246", "https://id.jooble.org.example/jdp/-246",

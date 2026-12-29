@@ -44,17 +44,42 @@ class InvalidLink(ValueError):
     """Fixed categories only. Never log the URL or follow an unexpected host."""
 
 
-def listing_id_for(url):
+def listing_id_for(url, api_id=None):
     if re.search(r"[\s\x00-\x1f\x7f]", url):
         raise InvalidLink("unsafe")
     try:
         host = origin(url)
-        path = urlsplit(url).path
+        parts = urlsplit(url)
+        path = parts.path
     except (ValueError, FetchError):
         raise InvalidLink("unsafe") from None
     if host != "id.jooble.org":
         regional = host.endswith(".jooble.org") or host == "jooble.org"
         raise InvalidLink("region" if regional else "external")
+    # The regional API also returns attributed outbound links. Authenticate
+    # the path against the separate ID, never resolve a redirect server-side.
+    if path.startswith("/away/"):
+        match_id = re.fullmatch(r"/away/(-?[1-9][0-9]{0,18})/?", path)
+        if (
+            not match_id
+            or type(api_id) not in (int, str)
+            or str(api_id) != match_id[1]
+            or parts.netloc != "id.jooble.org"
+            or "#" in url
+            or len(url) > 2048
+        ):
+            raise InvalidLink("redirect")
+        if parts.query:
+            fields = parts.query.split("&")
+            if len(fields) > 16 or any(
+                not re.fullmatch(
+                    r"(?:ckey|rgn|pos|p|page|sid|age|relb|brelb|scr|elckey|from)=[a-zA-Z0-9_-]{1,160}",
+                    field,
+                )
+                for field in fields
+            ) or len({field.split("=")[0] for field in fields}) != len(fields):
+                raise InvalidLink("redirect")
+        return match_id[1]
     match_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
     if not match_id:
         redirect = re.match(r"/(?:redirect|click|out)(?:/|$)", path, re.I)
@@ -74,7 +99,7 @@ def listing(row, withdrawals=None):
         if not isinstance(row[name], str):
             raise ValueError("type")
     url = row["link"]
-    listing_id = listing_id_for(url)
+    listing_id = listing_id_for(url, row.get("id"))
     if row.get("id") is not None and str(row["id"]) != listing_id:
         raise ValueError("id")
     desc = clean(BeautifulSoup(row["snippet"], "html.parser").get_text(" "))
@@ -167,6 +192,8 @@ def search(key, rotation=0):
                     job = listing(row, withdrawals)
                     complete += 1
                     counts["usable"] += 1
+                    if urlsplit(row["link"]).path.startswith("/away/"):
+                        counts["awayRows"] += 1
                     if job and key.lower() not in str(job).lower():
                         counts["matched"] += 1
                         results.setdefault(job["listingId"], job)
@@ -212,6 +239,7 @@ def search(key, rotation=0):
         "completedQueries": counts["completed"],
         "invalidRows": sum(issues.values()),
         "usableRows": counts["usable"],
+        "awayRows": counts["awayRows"],
         "issues": dict(issues),
         "linkTypes": dict(link_types),
         "matchedRows": counts["matched"],

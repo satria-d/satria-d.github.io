@@ -37,9 +37,10 @@ def canonical(url):
         or any(c.isspace() for c in url)
     ):
         raise ValueError("HTTPS required")
-    # Jooble returns the same id under /jdp and /desc with per-query tracking.
+    # Different Jooble routes may refer to the same ad. Keep the original
+    # validated URL in the record, use the numeric ID only for identity.
     if u.hostname == "id.jooble.org":
-        found = re.fullmatch(r"/(?:jdp|desc)/(-?[0-9]{1,24})/?", u.path)
+        found = re.fullmatch(r"/(?:jdp|desc|away)/(-?[0-9]{1,24})/?", u.path)
         if found:
             return "https://id.jooble.org/desc/" + found[1]
     ignored = {

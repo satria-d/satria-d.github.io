@@ -142,7 +142,7 @@ try {
       ...(Number.isFinite(Date.parse(source?.retryAt)) && {
         retryInMinutes: Math.max(0, Math.ceil((Date.parse(source.retryAt) - Date.now()) / 60000)),
       }),
-      ...stats(jooble, ['apiRequests', 'completedQueries', 'checked', 'matchedRows',
+      ...stats(jooble, ['apiRequests', 'completedQueries', 'checked', 'matchedRows', 'awayRows',
         'recoveredLocalDelay', 'usableRows', 'estimatedUnique', 'uniqueJobs', 'invalidRows', 'repeatedIds', 'exclusive', 'http']),
       issues: stats(jooble?.issues, ['missing_company', 'missing_snippet', 'missing_link',
         'missing_location', 'missing_title', 'link', 'row', 'id', 'type', 'other']),
