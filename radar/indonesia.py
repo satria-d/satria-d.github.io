@@ -164,6 +164,7 @@ def detail(name, row, data):
             company=company,
             location=location,
             verification="verified",
+            publisherClosed=False,
             closed=False,
             postedAt=posted,
             deadline=expiry,
@@ -173,7 +174,15 @@ def detail(name, row, data):
         )
 
 
-def search(name, rotation=0):
+def search(name, rotation=0, old=()):
+    known = {
+        (j.get("url"), j.get("title"), j.get("company"))
+        for j in old
+        if isinstance(j, dict)
+        and j.get("source") == name
+        and not j.get("closed")
+        and all(isinstance(j.get(k), str) for k in ("url", "title", "company"))
+    }
     problem = None
     candidates = {}
     checked = 0
@@ -315,6 +324,22 @@ def search(name, rotation=0):
                     job = detail(name, row, data)
                     if job:
                         found.append(job)
+                    elif (name == LOKR and data.get("masih_dibuka") is False) or (
+                        name == FUNGSI and data.get("status") in ("closed", "expired")
+                    ):
+                        # detail() validated the canonical identity against the listing.
+                        _, title, company, _ = identity(name, row)
+                        if (url, title, company) in known:
+                            found.append(
+                                dict(
+                                    url=url,
+                                    source=name,
+                                    title=title,
+                                    company=company,
+                                    publisherClosed=True,
+                                    closed=False,
+                                )
+                            )
                 except INVALID:
                     problem = FetchError("parse_error")
                 except FetchError as err:

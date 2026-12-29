@@ -375,3 +375,28 @@ test('Syndicated programme variants count once without merging other locations o
   assert.equal(normalized([credit,{...b,company:'Nityo Infotech Indonesia',
     title:'Credit Analyst (English Proficiency Required)'}],now).length,1);
 });
+
+test('Old aggregator leads remain searchable outside active and archived scopes', () => {
+  const old = {...sample[0], source:'Freehire', verification:'snippet', publisherSeen:'2026-11-13',
+    url:'https://freehire.me/jobs/test-post', postedAt:'2026-11-12', lastVerified:'2026-11-21'};
+  const fresh = {...old, publisherSeen:'2026-11-14'};
+  const list = normalized([old],now);
+  assert.equal(filterJobs(list,{},now).length,0);
+  assert.equal(metrics(list,now).active,0);
+  assert.equal(filterJobs(list,{scope:'review'},now).length,1);
+  assert.equal(filterJobs(list,{scope:'closed'},now).length,0);
+  assert.equal(filterJobs(list,{scope:'all'},now).length,1);
+  assert.equal(filterJobs(normalized([fresh],now),{},now).length,1);
+  for(const input of [{...fresh,staleListing:true},{...fresh,publisherClosed:true},
+    {...fresh,deadline:'2026-11-18'},{...fresh,source:'Jooble Indonesia',updatedOn:null},
+    {...fresh,source:'Jooble Indonesia',updatedOn:'2026-11-06'}, {...fresh,lastVerified:'2026-11-02'}])
+    assert.equal(filterJobs(normalized([input],now),{},now).length,0);
+  const direct={...fresh,source:'Insurer',verification:'verified',url:'https://example.org/verified'};
+  for(const pair of [[old,direct],[direct,old]]) {
+    const rows=normalized(pair,now);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].url,direct.url);
+    assert.equal(rows[0].links.length,2);
+    assert.equal(metrics(rows,now).active,1);
+  }
+});

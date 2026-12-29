@@ -92,6 +92,20 @@ function sameRegion(place, region) {
     );
   return place.toLowerCase().includes(region.toLowerCase());
 }
+const indexes = new Set(['Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
+function needsReview(j, now) {
+  if (j.talentPool || j.staleListing || j.publisherClosed) return true;
+  if (!indexes.has(j.source)) return false;
+  function recent(value, limit) {
+    const age = daysAgo(calendarDay(text(value).slice(0, 10)), now);
+    return Number.isFinite(age) && age >= 0 && age <= limit;
+  }
+  if (j.lastVerified && !recent(j.lastVerified, 7)) return true;
+  if (j.source === 'Jooble Indonesia') return !recent(j.updatedOn, 14);
+  if (j.source === 'Freehire' && !recent(j.publisherSeen, 7)) return true;
+  if (j.source === 'YubHub') return true;
+  return !recent(j.postedAt, 30) && !(j.verification === 'verified' && j.deadline >= today(now));
+}
 export function normalized(jobs, now = new Date()) {
   const date = today(now),
     groups = new Map();
@@ -134,6 +148,7 @@ export function normalized(jobs, now = new Date()) {
       raw.closed === true ||
       expires <= now.getTime() ||
       !!(j.deadline && j.deadline < date);
+    j.review = !j.closed && needsReview(j, now);
     j.match = relevanceScore(raw.match);
     let company =
       identityPart(j.company)
@@ -206,13 +221,14 @@ export function normalized(jobs, now = new Date()) {
     }
     const preferDirect = ['Lokr', 'Fungsi.id', 'Jooble Indonesia'].includes(old.source) &&
       !['Lokr', 'Fungsi.id', 'Jooble Indonesia'].includes(j.source);
-    if ((old.verification === 'snippet' || preferDirect) && j.verification === 'verified') {
+    if ((old.review && !j.review) || (old.review === j.review &&
+        (old.verification === 'snippet' || preferDirect) && j.verification === 'verified')) {
       // Never turn a snippet's experience claim into a verified one.
       old = {
         ...j,
         links: [...j.links, ...old.links.filter(link => link.url !== j.url)],
         sources: sourcesOf(old).map((name) => ({ name })),
-        ...(old.verification === 'verified' && {
+        ...(old.verification === 'verified' && j.verification === 'verified' && {
           statusChecked: old.statusChecked === true || j.statusChecked === true,
           actuarialCredential: old.actuarialCredential === true || j.actuarialCredential === true,
           experienceSignal: ['two_years', 'one_year'].find(
@@ -222,8 +238,8 @@ export function normalized(jobs, now = new Date()) {
       };
       groups.set(k, old);
     }
-    if (j.actuarialCredential === true) old.actuarialCredential = true;
-    if (j.statusChecked === true) old.statusChecked = true;
+    if (j.review === old.review && j.actuarialCredential === true) old.actuarialCredential = true;
+    if (j.review === old.review && j.statusChecked === true) old.statusChecked = true;
     // On cross-posts, do not hide stricter experience indications.
     const experienceRank = [
       'title_only',
@@ -233,7 +249,7 @@ export function normalized(jobs, now = new Date()) {
       'two_years',
     ];
     if (
-      j.verification !== 'snippet' &&
+      j.verification !== 'snippet' && old.verification !== 'snippet' &&
       experienceRank.indexOf(j.experienceSignal) >
         experienceRank.indexOf(old.experienceSignal)
     )
@@ -249,7 +265,7 @@ export function normalized(jobs, now = new Date()) {
 // Keep historical evidence accessible under Semua without calling it closed.
 function recommended(job) {
   return (
-    !job.closed &&
+    !job.closed && !job.review &&
     !/\bbnp[\s.-]*paribas\b/i.test(job.company || '') &&
     !/\b(?:senior|sr|principal|director|manager|managerial|supervisor|head|fellow|fsai|fsa|fcas|manajer|kepala)\b/i.test((job.title || '').replace(/^\s*sr\s*&\s*t\b/i, '')) &&
     job.actuarialCredential !== true &&
@@ -289,6 +305,7 @@ export function filterJobs(
           (j.category === 'Aktuaria' ? 8 : 0) +
           (age !== null && age <= 30 ? 4 : 0));
       }
+      if (scope === 'review' && !j.review) return false;
       if (scope === 'active' && !recommended(j)) return false;
       if (scope !== 'all' && j.closed !== (scope === 'closed')) return false;
       if (experience) {

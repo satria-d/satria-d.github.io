@@ -160,3 +160,13 @@ footer { margin-top:22px; border-top:1px solid var(--line); color:var(--muted); 
   .filter-tools { gap:6px; }
   .location-field select { max-width:calc(45vw - 30px); }
 }
+
+@media(max-width: 860px) {
+  .results .section-top { flex-wrap: wrap; gap: 10px; }
+  .scope { display: flex; max-width: 100%; flex-wrap: wrap; }
+  .scope button { padding: 8px 9px; }
+}
+@media(max-width: 400px) {
+  .scope { width: 100%; justify-content: space-between; }
+  .scope button { font-size: 11px; padding: 9px 5px; }
+}

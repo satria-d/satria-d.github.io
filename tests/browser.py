@@ -60,6 +60,8 @@ def check(page, server):
             location:'Bandung',match:85,source:'Example',category:'Data & BI',url:'https://example.org/'+i,
             postedAt:'2026-01-01',evidence:'Example '.repeat(60)}));
           jobs.push({...jobs[0],title:'Actuarial Fellow',url:'https://example.org/fellow',actuarialCredential:true});
+          jobs.push({...jobs[0],title:'Review example',url:'https://freehire.me/jobs/example',
+            source:'Freehire',verification:'snippet',staleListing:true});
           jobs[0].category='Graduate Programs';
           jobs[0].verification='verified';
           jobs[0].postedAt=null;
@@ -169,6 +171,12 @@ def check(page, server):
     assert page.locator(".job-card").count() == 2
     fits()
     page.locator("#reset").click()
+    page.locator("#scope-review").click()
+    fits()
+    assert page.locator(".job-card").count() == 1
+    assert "Review example" in page.locator("#feed-page").inner_text()
+    page.locator("#scope-closed").click()
+    assert "Review example" not in page.locator("#feed-page").inner_text()
     page.locator("#scope-all").click()
     page.locator("#search").fill("Fellow")
     assert "tingkat Fellow" in page.locator("#feed-page").inner_text()

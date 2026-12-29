@@ -194,7 +194,7 @@ def rss_row(name, item):
 
 def collect_remote(name, old, rotation=0, *, client=None):
     if name == freehire.NAME:
-        return freehire.search(client)
+        return freehire.search(client,old)
     if name in (consulting.WTW, consulting.MARSH):
         return consulting.search(name, client)
     if name == employers.ALLIANZ:
@@ -206,9 +206,9 @@ def collect_remote(name, old, rotation=0, *, client=None):
     if name == "StraitsX · Karier":
         return collect_feed("straitsx", "StraitsX", True)
     if name in indonesia.ENDPOINTS:
-        return indonesia.search(name, rotation)
+        return indonesia.search(name, rotation, old)
     if name == published.NAME:
-        return published.search()
+        return published.search(old)
     if name == finance_feeds.YUB:
         return finance_feeds.search()
     client = Client()

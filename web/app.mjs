@@ -432,6 +432,8 @@ function setup() {
       panel.append(el('small', c.graduateSignals + ' tautan detail menyebut menerima fresh graduate atau tanpa pengalaman. Cek persyaratan lainnya.'));
     if (Number.isSafeInteger(c.newGroups) && c.newGroups >= 0)
       panel.append(el('small', c.newGroups + ' perkiraan posisi baru dibanding riwayat'));
+    if (Number.isSafeInteger(c.pendingReview) && c.pendingReview > 0)
+      panel.append(el('small', c.pendingReview + ' posisi perlu dicek dan tidak dihitung sebagai aktif.'));
     if (breakdown(c.categories))
       panel.append(
         el('small', 'Estimasi per kategori · ' + breakdown(c.categories)),
@@ -692,7 +694,7 @@ for (const id of ['search', 'age', 'source', 'sort', 'location', 'experience'])
     limit = 24;
     render();
   });
-for (const value of ['active', 'closed', 'all'])
+for (const value of ['active', 'review', 'closed', 'all'])
   $('scope-' + value).addEventListener('click', () => {
     scope = value;
     if (scope !== "active" && $("sort").value === "shortlist") $("sort").value = "fit";
@@ -881,6 +883,11 @@ export function card(j) {
   }
   if (sourcesOf(j).includes('Jobs Every Hour'))
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
+  if (j.review)
+    article.append(el('small', j.talentPool
+      ? 'Perusahaan menampung lamaran untuk peluang mendatang. Belum ada kepastian rekrutmen aktif.'
+      : j.publisherClosed ? 'Iklan pada agregator telah ditutup. Status di perusahaan belum terkonfirmasi.'
+      : 'Kebaruan iklan belum terkonfirmasi. Periksa status dan tenggat pada sumber.', 'verification'));
   if (j.statusChecked === true && !j.closed)
     article.append(el('small', 'Tidak lagi sesuai kriteria', 'verification'));
   if (j.actuarialCredential === true)
@@ -936,6 +943,7 @@ export function card(j) {
   const footer = el('div', null, 'job-footer'),
     tags = el('div', null, 'job-tags');
   tags.append(el('span', j.category || 'Lainnya', 'tag ' + color));
+  if (j.review) tags.append(el('span', 'Perlu dicek', 'tag sand'));
   if (j.closed) tags.append(el('span', 'Arsip', 'tag closed'));
   const n = sourcesOf(j).length;
   if (n > 1)
@@ -969,7 +977,7 @@ function render() {
   $('count').textContent = filters.sort === 'shortlist'
     ? out.length + ' pilihan · detail diperiksa 7 hari terakhir'
     : out.length + ' lowongan ditemukan';
-  for (const value of ['active', 'closed', 'all']) {
+  for (const value of ['active', 'review', 'closed', 'all']) {
     const b = $('scope-' + value);
     b.classList.toggle('chosen', scope === value);
     b.setAttribute('aria-pressed', String(scope === value));

@@ -147,6 +147,7 @@ def detail(row, data):
             url=data["url"],
             source=NAME,
             verification="verified",
+            publisherClosed=False,
             reason=fit["eligibility"]
             + " Deskripsi lengkap dianalisis melalui Jobs Every Hour. Periksa kualifikasi pada iklan asli.",
             closed=False,
@@ -154,7 +155,7 @@ def detail(row, data):
         )
 
 
-def search():
+def search(old=()):
     problem = None
     found = []
     checked = 0
@@ -187,9 +188,30 @@ def search():
         for row in ordered[:19]:
             checked += 1
             try:
-                job = detail(row, client.read("get_job", job=row["slug"]))
+                data = client.read("get_job", job=row["slug"])
+                job = detail(row, data)
                 if job:
                     found.append(job)
+                elif data["open"] is False:
+                    _, title, _, company = identity(row)
+                    if any(
+                        isinstance(j, dict)
+                        and j.get("source") == NAME
+                        and not j.get("closed")
+                        and (j.get("url"), j.get("title"), j.get("company"))
+                        == (data["url"], title, company)
+                        for j in old
+                    ):
+                        found.append(
+                            dict(
+                                url=data["url"],
+                                source=NAME,
+                                title=title,
+                                company=company,
+                                publisherClosed=True,
+                                closed=False,
+                            )
+                        )
             except (ValueError, KeyError, TypeError, AttributeError):
                 problem = FetchError("parse_error")
     except FetchError as err:

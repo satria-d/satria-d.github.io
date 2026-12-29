@@ -61,7 +61,9 @@ def detail(url, **extras):
 class Index(unittest.TestCase):
     def test_publisher_and_minimization(self):
         client = Mock()
-        client.for_feed.return_value = response([hit(), hit()])
+        client.for_feed.side_effect = [response([hit(), hit()])] + [response([])] * (
+            len(f.QUERIES) - 1
+        )
         rows, info = collect_remote(f.NAME, [], client=client)
         self.assertEqual(info["viaPublisher"]["LinkedIn"], 1)
         self.assertEqual((info["indexGraduate"], info["indexRecentDegree"]), (1, 1))
