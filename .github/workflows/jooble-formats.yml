@@ -1,0 +1,85 @@
+name: Jooble aggregate format audit
+on:
+  push:
+    branches: ['work/radar-graduate-recovery']
+    paths: ['.github/workflows/jooble-formats.yml']
+permissions:
+  contents: read
+jobs:
+  count:
+    if: github.run_attempt == 1 && github.event.before == '7c181e1c4ba94cc5c7744c9065f41efbc9e1b2ea' && github.repository == 'satria-d/satria-d.github.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 7c181e1c4ba94cc5c7744c9065f41efbc9e1b2ea
+          sparse-checkout: |
+            radar
+            requirements.txt
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Count shapes, no raw response or URL
+        env:
+          JOOBLE_ID_KEY: ${{ secrets.JOOBLE_ID_KEY }}
+        shell: python
+        run: |
+          import os, sys, logging, warnings, re, json
+          from collections import Counter
+          from urllib.parse import urlsplit, parse_qs
+          sys.path.insert(0, os.getcwd())
+          from radar import jooble as j
+          logging.disable(logging.CRITICAL)
+          warnings.filterwarnings('ignore')
+          key = os.environ.pop('JOOBLE_ID_KEY', '')
+          if not key:
+              raise SystemExit("Missing configuration")
+          if __import__('datetime').date.today().isoformat() != '2026-12-29':
+              raise SystemExit("Expired diagnostic")
+          count = Counter()
+          original = j.listing
+          def inspect(row, withdrawals=None):
+              try:
+                  return original(row, withdrawals)
+              except j.InvalidLink as ex:
+                  count[str(ex)] += 1
+                  try:
+                      u = urlsplit(row['link'])
+                      p = u.path
+                      name = p.strip('/').split('/')[0].lower()
+                      shape = name if name in ('jdp','desc','away','redirect','job','jobs','vacancy','go','click','out','search','api','j','r','ja','id','partner','joblink','view') else 'other'
+                      count['prefix_'+shape] += 1
+                      count['https'] += int(u.scheme=='https')
+                      count['id_host'] += int(u.netloc=='id.jooble.org')
+                      count['country_root'] += int(u.hostname=='jooble.org')
+                      count['components_'+str(min(5,len(p.strip('/').split('/'))))] += 1
+                      post = str(row.get('id',''))
+                      if re.fullmatch('-?[0-9]{1,24}',post):
+                          count['id_path'] += int(post in p)
+                          count['id_segment'] += int(post in p.split('/'))
+                          count['id_param'] += int(any(post in items for items in parse_qs(u.query,max_num_fields=60).values()))
+                          count['id_numeric'] += 1
+                      count['path_dot'] += int('.' in p)
+                      count['path_alpha_tail'] += int(any(c.isalpha() for c in p.strip('/').split('/')[-1]))
+                      count['signed_with_dash'] += int(bool(re.search(r'/(-?\d+)-[a-zA-Z]',p)))
+                      count['is_empty_path'] += int(not p or p=='/')
+                      count['linkedin'] += int('linkedin.com' in (row.get('source') or ''))
+                      count['jobstreet'] += int('jobstreet.' in (row.get('source') or ''))
+                  except Exception:
+                      count['invalid_shape'] += 1
+                  raise
+          j.listing = inspect
+          j.searches = lambda _: [(t,'Indonesia') for t in ('actuarial','risk analyst','management trainee','data analyst')]
+          try:
+              _, info = j.search(key)
+              for x in ('apiRequests','completedQueries','checked','invalidRows','usableRows','http','matchedRows'):
+                  count[x] = int(info.get(x) or 0)
+              print('FORMAT_COUNTS',json.dumps(count,sort_keys=True))
+              if count['completedQueries'] != 4:
+                  raise SystemExit('Stop on incomplete response')
+          except Exception:
+              raise SystemExit('Diagnostic stopped') from None
