@@ -39,11 +39,16 @@ export function today(now = new Date()) {
   return wib.format(now);
 }
 export function daysAgo(value, now = new Date()) {
-  return value
-    ? Math.floor(
-        (Date.parse(today(now)) - Date.parse(value.slice(0, 10))) / 86400000,
-      )
-    : null;
+  if (typeof value !== 'string' || !calendarDay(value.slice(0, 10))) return null;
+  let day = value;
+  if (value.length > 10) {
+    if (!/^.{10}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value))
+      return null;
+    const moment = new Date(value);
+    if (!Number.isFinite(moment.getTime())) return null;
+    day = today(moment);
+  }
+  return Math.floor((Date.parse(today(now)) - Date.parse(day)) / 86400000);
 }
 export function ageLabel(value, approx = false, now = new Date()) {
   const days = daysAgo(value, now);
@@ -98,7 +103,7 @@ function needsReview(j, now) {
   const direct = ['FLIN', 'KPMG'].includes(j.source);
   if (!direct && !indexes.has(j.source)) return false;
   function recent(value, limit) {
-    const age = daysAgo(calendarDay(text(value).slice(0, 10)), now);
+    const age = daysAgo(text(value), now);
     return Number.isFinite(age) && age >= 0 && age <= limit;
   }
   if (direct) return !recent(j.lastVerified, 7);
@@ -108,9 +113,23 @@ function needsReview(j, now) {
   if (j.source === 'YubHub') return true;
   return !recent(j.postedAt, 30) && !(j.verification === 'verified' && j.deadline >= today(now));
 }
+// Keep stricter requirements from undated details, but never import the
+// eligibility of a withdrawn, stale, or expired cross-post into a live one.
+function obsoleteCopy(j) {
+  return j.review && (j.publisherClosed || j.talentPool || j.staleListing ||
+    j.postedAt || j.lastVerified);
+}
 export function normalized(jobs, now = new Date()) {
   const date = today(now),
     groups = new Map();
+  // Match a dated Workday posting, never equate the two insurers in general.
+  const modellingDates = new Set();
+  for (const job of jobs) {
+    if (job?.source === 'Freehire' && job.publisher === 'workday' && !job.closed &&
+        job.company === 'Prudential Syariah' && job.location === 'Jakarta' &&
+        /^actuar(?:ial|y) modelling intern$/i.test(text(job.title)) && calendarDay(job.postedAt))
+      modellingDates.add(job.postedAt);
+  }
   for (const raw of jobs) {
     if (!text(raw?.title) || !text(raw?.company)) continue;
     const j = { ...raw };
@@ -185,6 +204,9 @@ export function normalized(jobs, now = new Date()) {
       company = 'nityo infotech';
       title = 'credit analyst english';
     }
+    if (company === 'prudential indonesia' && region === 'jakarta' && j.source === 'Lokr' &&
+        !j.closed && title === 'actuarial modelling intern' && modellingDates.has(j.postedAt))
+      company = 'prudential syariah';
     if (company === 'prudential syariah' && region === 'jakarta' && title === 'actuary modelling intern')
       title = 'actuarial modelling intern';
     // The Jakarta office and national placement list refer to the same cohort.
@@ -230,9 +252,9 @@ export function normalized(jobs, now = new Date()) {
         ...j,
         links: [...j.links, ...old.links.filter(link => link.url !== j.url)],
         sources: sourcesOf(old).map((name) => ({ name })),
-        ...(old.verification === 'verified' && j.verification === 'verified' && {
-          statusChecked: old.statusChecked === true || j.statusChecked === true,
-          actuarialCredential: old.actuarialCredential === true || j.actuarialCredential === true,
+        ...(old.verification === 'verified' && j.verification === 'verified' && !obsoleteCopy(old) && {
+          statusChecked: (old.review === j.review && old.statusChecked === true) || j.statusChecked === true,
+          actuarialCredential: (old.review === j.review && old.actuarialCredential === true) || j.actuarialCredential === true,
           experienceSignal: ['two_years', 'one_year'].find(
             signal => [old.experienceSignal, j.experienceSignal].includes(signal),
           ) || j.experienceSignal,
@@ -251,6 +273,7 @@ export function normalized(jobs, now = new Date()) {
       'two_years',
     ];
     if (
+      (j.review === old.review || (!obsoleteCopy(j) && ['one_year', 'two_years'].includes(j.experienceSignal))) &&
       j.verification !== 'snippet' && old.verification !== 'snippet' &&
       experienceRank.indexOf(j.experienceSignal) >
         experienceRank.indexOf(old.experienceSignal)

@@ -414,3 +414,49 @@ test('Undated employer listings require recent direct verification, preserving t
     assert.equal(filterJobs(normalized([{...listing,lastVerified:'2026-12-30T01:00:00Z'}],now),{},now).length,1);
   }
 });
+
+test('Dated insurer cross-post uses a verified detail and retains both links', () => {
+  const index = {company:'Prudential Syariah', title:'Actuarial Modelling Intern',
+    location:'Jakarta', source:'Freehire', publisher:'workday', verification:'snippet',
+    url:'https://freehire.me/jobs/example', postedAt:'2026-11-20', publisherSeen:'2026-11-20',
+    experienceSignal:'graduate'};
+  const detail = {...index, source:'Lokr', publisher:undefined, company:'Prudential Indonesia',
+    verification:'verified',experienceSignal:'title_only',url:'https://lokr.id/job-opening/test'};
+  for (const entries of [[index,detail],[detail,index]]) {
+    const list = normalized(entries,now);
+    assert.equal(list.length,1);
+    assert.equal(list[0].links.length,2);
+    assert.equal(list[0].url,detail.url);
+    assert.equal(filterJobs(list,{experience:'graduate'},now).length,0);
+  }
+  for (const edit of [{postedAt:'2026-11-19'},{postedAt:null},{location:'Bandung'},
+    {source:'Fungsi.id'}, {closed:true}, {title:'Actuarial Pricing Intern'}])
+    assert.equal(normalized([index,{...detail,...edit}],now).length,2);
+  assert.equal(normalized([{...index,publisher:'linkedin'},detail],now).length,2);
+});
+
+test('A withdrawn or stale detail cannot change live graduate eligibility in either order', () => {
+  const live={...sample[0],source:'Employer',url:'https://example.org/job',
+    experienceSignal:'graduate',verification:'verified'};
+  for(const edit of [{publisherClosed:true},{staleListing:true},{postedAt:'2026-09-01'}]) {
+    const withdrawn={...live,source:'Lokr',url:'https://lokr.id/job-opening/old',
+      experienceSignal:'two_years',actuarialCredential:true,statusChecked:true,...edit};
+    for(const pair of [[live,withdrawn],[withdrawn,live]]) {
+      const list=normalized(pair,now);
+      assert.equal(list.length,1);
+      assert.equal(list[0].links.length,2);
+      assert.equal(filterJobs(list,{experience:'graduate'},now).length,1);
+    }
+  }
+});
+
+test('Verification timestamps use the WIB date at the seven-day boundary', () => {
+  const row={...sample[0],source:'KPMG',url:'https://example.org/job',
+    verification:'verified',lastVerified:'2026-11-13T17:00:00Z'};
+  assert.equal(daysAgo(row.lastVerified,now),7);
+  assert.equal(daysAgo('2026-11-13T16:59:59Z',now),8);
+  assert.equal(daysAgo('2026-11-14T00:00:00+07:00',now),7);
+  for(const value of ['2026-11-14invalid','2026-02-30T12:00:00Z','bad',{}])
+    assert.equal(daysAgo(value,now),null);
+  assert.equal(filterJobs(normalized([row],now),{sort:'shortlist'},now).length,1);
+});

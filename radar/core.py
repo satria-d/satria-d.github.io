@@ -765,12 +765,44 @@ def key(job):
     return "|".join((company, title, city))
 
 
+def grouping_key(*batches):
+    """Disambiguate a parent-brand repost only with a matching dated subsidiary ad."""
+    subsidiary = "prudential syariah|actuarial modelling intern|jakarta"
+    parent = "prudential indonesia|actuarial modelling intern|jakarta"
+    dates = {
+        sourced_date(row.get("postedAt"))
+        for batch in batches
+        for row in batch
+        if isinstance(row, dict)
+        and row.get("source") == "Freehire"
+        and row.get("publisher") == "workday"
+        and not row.get("closed")
+        and key(row) == subsidiary
+    }
+    dates.discard(None)
+
+    def identify(row):
+        base = key(row)
+        if (
+            base == parent
+            and row.get("source") == "Lokr"
+            and not row.get("closed")
+            and sourced_date(row.get("postedAt")) in dates
+        ):
+            return subsidiary
+        return base
+
+    return identify
+
+
 def deduplicate(jobs):
+    jobs = list(jobs)
+    identify = grouping_key(jobs)
     groups = {}
     for j in sorted(
         jobs, key=lambda x: (bool(x.get("closed")), x.get("source") == "LinkedIn")
     ):
-        k = key(j)
+        k = identify(j)
         if k not in groups:
             groups[k] = dict(j)
         else:

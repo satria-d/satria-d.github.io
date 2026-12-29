@@ -66,6 +66,23 @@ class JoobleQuality(unittest.TestCase):
         )
         self.assertEqual((len(rows), info["status"]), (1, "parse_error"))
 
+    def test_diagnostics_are_aggregate_only_and_never_follow_rejected_links(self):
+        links = [
+            "https://jooble.org/desc/-246", "https://id.jooble.org.example/jdp/-246",
+            "https://id.jooble.org/redirect?token=private_marker",
+            "https://id.jooble.org/unknown", "https://[bad",
+            "https://id.jooble.org/desc/\n-246", "http://id.jooble.org/desc/-246",
+            "https://user@id.jooble.org/jdp/-246",
+        ]
+        rows, info = self.collect(batch(ROW, *(dict(ROW, link=u) for u in links)))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(info["linkTypes"], {
+            "region": 8, "external": 8, "redirect": 8, "path": 8, "unsafe": 32,
+        })
+        self.assertEqual(info["invalidRows"], info["issues"]["link"])
+        self.assertEqual(info["invalidRows"], sum(info["linkTypes"].values()))
+        self.assertNotRegex(json.dumps(info), r"private_marker|https?://|246")
+
     def test_tracking_changes_do_not_reopen_closed_or_replace_details(self):
         job = jooble.listing(ROW)
         other = jooble.listing(dict(ROW, link="https://id.jooble.org/jdp/-246?x=2"))

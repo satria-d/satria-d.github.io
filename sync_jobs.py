@@ -9,7 +9,15 @@ from pathlib import Path
 
 from radar import alerts, employers, freehire, indonesia, jooble
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
-from radar.core import excluded_employer, key, merge, now, today, url_of, valid_job
+from radar.core import (
+    excluded_employer,
+    grouping_key,
+    merge,
+    now,
+    today,
+    url_of,
+    valid_job,
+)
 from radar.feeds import LEVER, REMOTE, collect_remote
 from radar.freshness import needs_review
 from radar.http_client import Client, FetchError
@@ -182,6 +190,7 @@ def coverage(updates, statuses, old):
         if s["status"] != "manual" and s.get("source") != "Himalayas"
     ]
     attempted = [s for s in automatic if not s.get("cooldown")]
+    key = grouping_key(old, updates)
     known = {url_of(j) for j in old}
     historical = {key(j) for j in old if valid_job(j)}
     day = today().isoformat()

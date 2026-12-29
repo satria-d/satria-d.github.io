@@ -198,3 +198,51 @@ class SectorRotation(TestCase):
                 "graduate development",
             }.issubset(terms)
         )
+
+
+class CrossPost(TestCase):
+    def test_verified_parent_and_dated_subsidiary_ad_are_one_discovery(self):
+        from radar.core import merge, now, today
+        from sync_jobs import coverage
+
+        detail = dict(
+            source="Lokr",
+            company="Prudential Indonesia",
+            title="Actuarial Modelling Intern",
+            location="Jakarta",
+            url="https://lokr.id/job-opening/example",
+            verification="verified",
+            postedAt=today().isoformat(),
+            experienceSignal="title_only",
+        )
+        index = {
+            **detail,
+            "source": "Freehire",
+            "company": "Prudential Syariah",
+            "publisher": "workday",
+            "publisherSeen": today().isoformat(),
+            "verification": "snippet",
+            "url": "https://freehire.me/jobs/example",
+            "experienceSignal": "graduate",
+        }
+        for rows in ([detail, index], [index, detail]):
+            info = [{"source": r["source"], "status": "ok"} for r in rows]
+            result = coverage(rows, info, [])
+            self.assertEqual(
+                (result["activeUrls"], result["estimatedUnique"], result["overlap"]),
+                (2, 1, 1),
+            )
+            self.assertEqual(result["graduateSignals"], 0)
+            self.assertEqual([s["exclusive"] for s in info], [0, 0])
+            self.assertEqual(coverage(rows[:1], [], rows[1:])["newGroups"], 0)
+            saved = merge(rows[:1], rows[1:], now())
+            self.assertEqual([r["url"] for r in saved], [r["url"] for r in rows])
+        for edit in (
+            dict(publisher="linkedin"),
+            dict(location="Bandung"),
+            dict(title="Actuarial Pricing Intern"),
+            dict(postedAt=(today() - timedelta(days=1)).isoformat()),
+        ):
+            self.assertEqual(
+                coverage([{**index, **edit}, detail], [], [])["estimatedUnique"], 2
+            )

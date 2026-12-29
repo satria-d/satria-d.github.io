@@ -40,6 +40,28 @@ class Incomplete(ValueError):
     """A well-formed listing can omit an employer or a usable summary."""
 
 
+class InvalidLink(ValueError):
+    """Fixed categories only. Never log the URL or follow an unexpected host."""
+
+
+def listing_id_for(url):
+    if re.search(r"[\s\x00-\x1f\x7f]", url):
+        raise InvalidLink("unsafe")
+    try:
+        host = origin(url)
+        path = urlsplit(url).path
+    except (ValueError, FetchError):
+        raise InvalidLink("unsafe") from None
+    if host != "id.jooble.org":
+        regional = host.endswith(".jooble.org") or host == "jooble.org"
+        raise InvalidLink("region" if regional else "external")
+    match_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
+    if not match_id:
+        redirect = re.match(r"/(?:redirect|click|out)(?:/|$)", path, re.I)
+        raise InvalidLink("redirect" if redirect else "path")
+    return match_id[1]
+
+
 def listing(row, withdrawals=None):
     fields = ("link", "title", "location", "company", "snippet")
     if not isinstance(row, dict):
@@ -52,11 +74,8 @@ def listing(row, withdrawals=None):
         if not isinstance(row[name], str):
             raise ValueError("type")
     url = row["link"]
-    path = urlsplit(url).path
-    listing_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
-    if origin(url) != "id.jooble.org" or not listing_id:
-        raise ValueError("link")
-    if row.get("id") is not None and str(row["id"]) != listing_id[1]:
+    listing_id = listing_id_for(url)
+    if row.get("id") is not None and str(row["id"]) != listing_id:
         raise ValueError("id")
     desc = clean(BeautifulSoup(row["snippet"], "html.parser").get_text(" "))
     if not desc:
@@ -66,7 +85,7 @@ def listing(row, withdrawals=None):
     expiry = closing_date(desc)
     if CLOSED.search(desc) or (expiry and expiry < today().isoformat()):
         if withdrawals is not None:
-            withdrawals[listing_id[1]] = {
+            withdrawals[listing_id] = {
                 "url": url,
                 "source": NAME,
                 "company": clean(row["company"]),
@@ -93,7 +112,7 @@ def listing(row, withdrawals=None):
         return dict(
             url=url,
             source=NAME,
-            listingId=listing_id[1],
+            listingId=listing_id,
             deadline=expiry,
             publisherClosed=False,
             publisher=publisher,
@@ -119,6 +138,7 @@ def search(key, rotation=0):
     problem = None
     counts = Counter()
     issues = Counter()
+    link_types = Counter()
     try:
         client.check_policy("https://id.jooble.org/")
         for keywords, location in searches(rotation):
@@ -152,6 +172,10 @@ def search(key, rotation=0):
                         results.setdefault(job["listingId"], job)
                 except Incomplete as error:
                     issues["missing_" + str(error)] += 1
+                except InvalidLink as error:
+                    issues["link"] += 1
+                    link_types[str(error)] += 1
+                    problem = FetchError("parse_error")
                 except (ValueError, TypeError, FetchError) as error:
                     issues[
                         str(error)
@@ -189,6 +213,7 @@ def search(key, rotation=0):
         "invalidRows": sum(issues.values()),
         "usableRows": counts["usable"],
         "issues": dict(issues),
+        "linkTypes": dict(link_types),
         "matchedRows": counts["matched"],
         "repeatedIds": counts["matched"] - len(results),
         "uniqueJobs": len({group_key(j) for j in jobs}),
