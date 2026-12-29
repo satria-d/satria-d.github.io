@@ -39,3 +39,17 @@ Ada 19 tambahan terhadap kontrol, termasuk 2 halaman perusahaan dan 17 kelompok 
 ## Rilis dan pemulihan
 
 Cabang pengembangan tidak menerbitkan Pages. Sebelum rilis berikutnya sinkronkan main terbaru, periksa kesamaan blob terenkripsi, jalankan tes dan tinjau hasil publik. Jika kode perlu ditarik, buat PR pembalikan perubahan kode sambil mempertahankan snapshot terbaru, lalu jalankan pemeriksaan Pages. Jangan reset main, memulihkan snapshot lama di atas riwayat baru, atau mengubah kredensial.
+
+## Penyaringan setelah rilis PR 3
+
+[Uji langsung dari GitHub Actions](https://github.com/satria-d/satria-d.github.io/actions/runs/52559256100) memeriksa rilis sebelumnya dan mengukur 27 kueri pengembangan. Dalam 851 iklan indeks, 24 kelompok lolos penyaringan kebaruan. Sebelas beratribusi LinkedIn dan nol beratribusi JobStreet. Sembilan kelompok menyebut lulusan baru dan empat di antaranya juga memuat kata Matematika atau semua jurusan. Status ini tidak menjamin kelulusan seleksi.
+
+Pemrosesan lokal respons publik malam yang sama dengan aturan yang sama memberi delapan kelompok dari 13 kueri awal. Kueri ke-28 untuk pencarian isi iklan asuransi menambah dua kelompok termasuk satu posisi perbankan. Total lokal 26 kelompok di indeks atau 70 bersama sampel 21 sumber pembanding. Hasil pencarian publik dapat berubah setiap saat. Identitas itu perkiraan dan posisi yang sudah diketahui pengguna masih mungkin masuk sampel. Jangan menambahkan angka ini ke jumlah produksi.
+
+### Aturan operasional
+
+- Freehire memakai 28 kueri nasional dengan maksimum 40 atau 80 baris per kueri, lalu hingga lima pemeriksaan detail untuk riwayat yang tidak muncul. Jeda minimum empat detik. Batas waktu keseluruhan 205 detik. Berhenti saat diblokir. Tidak mengikuti pengalihan lamaran. Kueri spesifik LinkedIn dan JobStreet hanya melalui filter publik API indeks. Pembatasan langsung di situs asal tetap berlaku.
+- Daftar aktif menyaring iklan agregator yang lebih lama dari 30 hari kecuali detail terverifikasi dengan tenggat yang masih berlaku. Pengamatan indeks Freehire harus dalam tujuh hari dan bebas tanda lama. Jooble memakai waktu pembaruan maksimal 14 hari, tanpa mengganti tanggal publikasi. YubHub masuk pemeriksaan karena belum menyediakan bukti tanggal yang dapat diandalkan. Dashboard juga memisahkan hasil agregator yang tidak diperiksa ulang lebih dari tujuh hari.
+- Tab **Perlu dicek** memisahkan bukti yang lemah atau ditarik di sisi agregator. Tab **Semua** tetap menyimpan riwayat. Ketiadaan dari hasil pencarian, 404, pembatasan, dan kegagalan jaringan tidak menutup posisi. Pemeriksaan ulang hanya mengubah hasil pada URL, jabatan, perusahaan dan sumber yang cocok. Tenggat eksplisit yang sudah lewat tetap masuk arsip.
+- Uji sumber perusahaan menemukan program bertanda peluang mendatang dan syarat pengalaman satu tahun di MSIG. Tidak diarsipkan otomatis karena batas penggunaan ulang. RSS Himatika UGM terakhir diperbarui Oktober saat diperiksa dan tidak dihitung. Tidak ada tambahan email, cookie, kunci atau layanan berbayar.
+- Ringkasan Actions hanya mencatat angka untuk cakupan, jumlah perlu dicek, pemeriksaan ulang, penerbit terpilih dan menit tersisa sebelum Jooble boleh dipanggil. Gunakan jadwal bawaan enam jam. Jangan menjalankan tes Jooble tanpa riwayat untuk mendahului jeda.

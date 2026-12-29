@@ -45,6 +45,7 @@ EXTRA = (
     ("mathematics", "fulltext"),
     ("actuarial", "fulltext"),
     ("management trainee", "fulltext"),
+    ("insurance intern", "fulltext"),
 )
 QUERIES = tuple((term, None) for term in WIDE) + EXTRA
 BOARDS = {"linkedin": "LinkedIn", "jobstreet": "JobStreet", "kalibrr": "Kalibrr"}
@@ -146,6 +147,8 @@ def listing(post):
         or fit["category"] not in {"MT / ODP", "Graduate Programs"}
     ):
         return None
+    if publisher == "workday" and company.lower() == "dbs":
+        company = "DBS"
     if publisher == "workday" and company.lower() in {
         "pwc",
         "pricewaterhousecoopers (pwc)",

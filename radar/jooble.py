@@ -39,7 +39,7 @@ class Incomplete(ValueError):
     """A well-formed listing can omit an employer or a usable summary."""
 
 
-def listing(row):
+def listing(row, withdrawals=None):
     fields = ("link", "title", "location", "company", "snippet")
     if not isinstance(row, dict):
         raise ValueError("row")
@@ -62,10 +62,18 @@ def listing(row):
         raise Incomplete("snippet")
     if excluded_employer(row["company"]):
         return None
-    if CLOSED.search(desc):
-        return None
-    expiry=closing_date(desc)
-    if expiry and expiry < today().isoformat():
+    expiry = closing_date(desc)
+    if CLOSED.search(desc) or (expiry and expiry < today().isoformat()):
+        if withdrawals is not None:
+            withdrawals[listing_id[1]] = {
+                "url": url,
+                "source": NAME,
+                "company": clean(row["company"]),
+                "title": clean(row["title"]),
+                "publisherClosed": True,
+                "closed": False,
+                "verification": "snippet",
+            }
         return None
     fit = match(row["title"], desc, row["location"])
     if fit:
@@ -86,6 +94,7 @@ def listing(row):
             source=NAME,
             listingId=listing_id[1],
             deadline=expiry,
+            publisherClosed=False,
             publisher=publisher,
             updatedOn=updated if updated and updated <= today().isoformat() else None,
             company=clean(row["company"]),
@@ -105,6 +114,7 @@ def search(key, rotation=0):
     client = Client(min_interval=3)
     checked = 0
     results = {}
+    withdrawals = {}
     problem = None
     counts = Counter()
     issues = Counter()
@@ -133,7 +143,7 @@ def search(key, rotation=0):
             for row in data["jobs"]:
                 checked += 1
                 try:
-                    job = listing(row)
+                    job = listing(row, withdrawals)
                     complete += 1
                     if job and key.lower() not in str(job).lower():
                         counts["matched"] += 1
@@ -153,7 +163,7 @@ def search(key, rotation=0):
         problem = err
     except (ValueError, TypeError, AttributeError, KeyError):
         problem = FetchError("parse_error")
-    jobs = list(results.values())
+    jobs = [j for uid, j in results.items() if uid not in withdrawals]
     # A publisher is not a verified original URL. Keep indirect coverage separate.
     domains = {
         "linkedin.com": "LinkedIn",
@@ -169,7 +179,7 @@ def search(key, rotation=0):
             if publisher == domain or publisher.endswith("." + domain):
                 indirect.setdefault(name, set()).add(group_key(row))
                 break
-    return jobs, {
+    return jobs + list(withdrawals.values()), {
         **health(checked, problem),
         "viaPublisher": {name: len(groups) for name, groups in indirect.items()},
         "apiRequests": client.api_requests,
@@ -177,7 +187,7 @@ def search(key, rotation=0):
         "invalidRows": sum(issues.values()),
         "issues": dict(issues),
         "matchedRows": counts["matched"],
-        "repeatedIds": counts["matched"] - len(jobs),
+        "repeatedIds": counts["matched"] - len(results),
         "uniqueJobs": len({group_key(j) for j in jobs}),
         "rotation": rotation % 4,
     }

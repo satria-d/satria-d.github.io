@@ -618,6 +618,16 @@ def merge(previous, updates, timestamp):
             continue
         uid = identity(incoming)
         old = by_url.get(uid, {})
+        if incoming.get("publisherClosed") is True:
+            # A distributor withdrawing one copy says nothing about the employer.
+            # Never create a new entry or advance its last positive observation.
+            if (
+                old
+                and old.get("source") == incoming.get("source")
+                and not old.get("closed")
+            ):
+                old.update(publisherClosed=True, publisherCheckedAt=timestamp)
+            continue
         # A summary cannot re-open a closed job or downgrade a detailed verification.
         if incoming.get("verification") == "snippet" and uid[0] in protected:
             continue

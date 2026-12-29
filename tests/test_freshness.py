@@ -38,6 +38,35 @@ class Freshness(TestCase):
         self.assertTrue(needs_review(row))
         self.assertFalse(row["closed"])
 
+    def test_jooble_withdrawal_marks_only_the_existing_index_copy(self):
+        old = jooble.listing(ROW)
+        leaves = {}
+        jooble.listing(
+            dict(ROW, snippet="We are no longer accepting applications."), leaves
+        )
+        self.assertEqual(len(leaves), 1)
+        (result,) = merge([old], list(leaves.values()), now())
+        self.assertTrue(result["publisherClosed"])
+        self.assertFalse(result["closed"])
+        self.assertEqual(result["evidence"], old["evidence"])
+
+    def test_withdrawals_require_existing_identity_and_keep_last_seen(self):
+        row = {
+            **f.listing(hit()),
+            "lastSeen": "initial",
+            "verification": "verified",
+            "source": "Lokr",
+        }
+        event = {**row, "publisherClosed": True}
+        self.assertEqual(merge([], [event], now()), [])
+        self.assertEqual(merge([row], [dict(event, source="Fungsi.id")], now()), [row])
+        (saved,) = merge([row], [event], now())
+        self.assertEqual(saved["lastSeen"], "initial")
+        self.assertFalse(saved["closed"])
+        self.assertTrue(needs_review(saved))
+        (updated,) = merge([saved], [row], now())
+        self.assertFalse(updated["publisherClosed"])
+
     def test_stale_does_not_close_or_displace_direct(self):
         old = f.listing(hit(reality={"class": "stale", "fake_freshness": False}))
         direct = {
@@ -126,3 +155,55 @@ class Freshness(TestCase):
         self.assertFalse(rows)
         self.assertEqual(info["viaPublisher"]["JobStreet"], 0)
         self.assertEqual(info["status"], "parse_error")
+
+
+class PortalStatus(TestCase):
+    def test_verified_portal_withdrawals_require_exact_previous_match(self):
+        from test_graduate import F, L
+
+        from radar import indonesia as sources
+
+        for name, listing, status in [
+            (sources.LOKR, L, {"masih_dibuka": False}),
+            (sources.FUNGSI, F, {"status": "expired"}),
+        ]:
+            old = sources.detail(name, listing, listing)
+            for prior in [[], [old]]:
+                with (
+                    patch.object(sources, "Published") as api,
+                    patch.object(sources, "QUERIES", ["one"]),
+                ):
+                    api.return_value.read.side_effect = [
+                        {"lowongan": [listing], "jobs": [listing]},
+                        {**listing, **status},
+                    ]
+                    rows, info = sources.search(name, old=prior)
+                    self.assertEqual(info["status"], "ok")
+                    self.assertEqual(len(rows), len(prior))
+                    if prior:
+                        (updated,) = merge(prior, rows, now())
+                        self.assertFalse(updated["closed"])
+                        self.assertTrue(updated["publisherClosed"])
+
+    def test_public_directory_confirms_only_its_own_withdrawal(self):
+        from radar import published as p
+
+        listing = {
+            "title": "Actuarial Analyst",
+            "slug": "test-9",
+            "url": "https://jobseveryhour.com/job/test-9",
+            "company": "Insurance",
+            "location": "Jakarta",
+        }
+        old = {**listing, "source": p.NAME, "verification": "verified", "closed": False}
+        with patch.object(p, "Published") as api, patch.object(p, "QUERIES", ["one"]):
+            api.return_value.read.side_effect = [
+                {"jobs": [listing]},
+                {**listing, "open": False},
+            ]
+            rows, info = p.search([old])
+            self.assertEqual(info["status"], "ok")
+            self.assertEqual(len(rows), 1)
+            (saved,) = merge([old], rows, now())
+            self.assertTrue(saved["publisherClosed"])
+            self.assertFalse(saved["closed"])

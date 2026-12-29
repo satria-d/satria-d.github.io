@@ -59,9 +59,18 @@ def collect_one(
     except Exception:  # noqa: BLE001 - isolate source failures and suppress sensitive exception text
         # No source-provided exception, response body or URL should reach CI.
         accepted, info = {}, health(0, FetchError("parse_error"))
+    withdrawn = {url for url, j in accepted.items() if j.get("publisherClosed")}
+    if withdrawn:
+        # Never count a withdrawal as a live discovery or add an unknown URL.
+        known = {
+            url_of(j) for j in old if isinstance(j, dict) and j.get("source") == name
+        }
+        for url in withdrawn - known:
+            del accepted[url]
+        info["withdrawn"] = len(withdrawn & known)
     status = info["status"]
     wait = info.pop("wait", 0)
-    info.update(source=name, found=len(accepted), at=at)
+    info.update(source=name, found=len(accepted.keys() - withdrawn), at=at)
     if wait:
         info["retryAfter"] = int(wait) + 1
     if status == "ok":
@@ -194,7 +203,7 @@ def coverage(updates, statuses, old):
         "activeUrls": len(unique),
         "newUrls": len(unique.keys() - known),
         "estimatedUnique": len(groups),
-        "pendingReview":len(pending),
+        "pendingReview": len(pending),
         "newGroups": len(groups.keys() - historical),
         "categories": categories(representatives),
         "uniqueExperience": signals(representatives),
