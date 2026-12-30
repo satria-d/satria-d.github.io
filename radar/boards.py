@@ -136,6 +136,17 @@ def date_id(value):
 
 
 def closing_date(text):
+    numeric = re.search(
+        r"\bposting end date\s*:\s*(\d{1,2}/\d{1,2}/20\d\d)\b", text, re.IGNORECASE
+    )
+    if numeric:
+        # Do not guess when a US and an Indonesian date could mean different days.
+        day, month, year = map(int, numeric[1].split("/"))
+        if day > 12 or day == month:
+            return date(year, month, day).isoformat()
+        if month > 12:
+            return date(year, day, month).isoformat()
+        raise ValueError("Ambiguous posting date")
     found = re.search(
         r"\b(?:application deadline|closing date|deadline|batas akhir (?:pendaftaran|lamaran))\s*[:\-]?\s*(\d{1,2} [a-z]+ \d{4})\b",
         text,

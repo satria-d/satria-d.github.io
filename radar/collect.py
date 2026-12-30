@@ -104,7 +104,13 @@ BOARDS = {
 }
 # Reserve one of the five list requests for the early-careers board.
 STUDENTS = "https://jobs.sea.deloitte.com/go/Students/4636010/?location=jakarta"
-BOARDS["Deloitte"] = [BOARDS["Deloitte"][0], STUDENTS, *BOARDS["Deloitte"][1:-1]]
+AMPLIFY = CAREERS["Deloitte"][0] + "?q=Amplify&locationsearch=Jakarta"
+BOARDS["Deloitte"] = [
+    BOARDS["Deloitte"][0],
+    STUDENTS,
+    AMPLIFY,
+    *BOARDS["Deloitte"][1:-1],
+]
 CLOSED = re.compile(
     r"no longer accepting applications|tidak lagi menerima lamaran|lowongan ini (?:telah|sudah) ditutup|this job (?:was|is|has been) closed|job (?:has expired|is no longer available)",
     re.IGNORECASE,
@@ -220,6 +226,20 @@ def parse_detail(url, html, existing=None, *, include_filtered=False, board=None
         re.I,
     ):
         return {"skip": "inactive"}
+    if (
+        board == "Deloitte"
+        and heading
+        and re.search(r"\bamplify program", heading.get_text(" "), re.I)
+    ):
+        ident = url.rstrip("/").split("/")[-1]
+        tag = soup.select_one('link[rel="canonical"][href]')
+        if not (
+            ident.isdigit()
+            and tag
+            and canonical(tag["href"]) == canonical(url)
+            and soup.select_one(f'a.apply[href^="/talentcommunity/apply/{ident}/"]')
+        ):
+            raise FetchError("parse_error")
     if board == "KPMG":
         # Search listings sometimes advertise a generic talent pool beside real openings.
         canonical_link = soup.select_one('link[rel="canonical"][href]')
@@ -446,7 +466,9 @@ def collect_source(name, old, offset, limit=None):
                 urljoin(board, a["href"]) for a in soup.select("a[href*=startrow]")
             }
             boards[1:] = [
-                page for page in boards[1:] if page in links or page == STUDENTS
+                page
+                for page in boards[1:]
+                if page in links or page in (STUDENTS, AMPLIFY)
             ]
         if name == "Kalibrr":
             summaries.update(cards(soup, board))

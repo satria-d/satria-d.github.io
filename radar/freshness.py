@@ -17,7 +17,7 @@ INDEXES = frozenset(
 )
 
 
-def needs_review(job):
+def needs_review(job, *, day=None):
     if (
         job.get("applicationUnconfirmed")
         or job.get("staleListing")
@@ -28,7 +28,7 @@ def needs_review(job):
     source = job.get("source")
     if source not in INDEXES:
         return False
-    day = today()
+    day = day or today()
 
     def recent(raw, limit):
         parsed = sourced_date(raw)
@@ -37,6 +37,18 @@ def needs_review(job):
             and (day - timedelta(days=limit)).isoformat() <= parsed <= day.isoformat()
         )
 
+    if (
+        source == "Lokr"
+        and job.get("datedConfirmation") is True
+        and (
+            job.get("verification") == "verified"
+            and job.get("degreeSignal") is True
+            and job.get("experienceSignal") == "graduate"
+            and recent(job.get("publisherConfirmedOn"), 6)
+            and recent(job.get("postedAt"), 90)
+        )
+    ):
+        return False
     if source == "Info Loker Banten":
         return not recent(job.get("postedAt"), 14)
     if source == "Jooble Indonesia":

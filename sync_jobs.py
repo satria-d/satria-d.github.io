@@ -183,6 +183,76 @@ def collect_one(
     return list(accepted.values()), info
 
 
+def review_audit(previous, updates):
+    """Rebuild last sync's review groups in memory. Expose aggregate counts only."""
+    from radar.core import sourced_date
+
+    prior = previous.get("jobs") or []
+    last = previous.get("lastSync")
+    day = sourced_date(last)
+    if not day:
+        return {}
+    as_of = datetime.fromisoformat(day).date()
+    group = grouping_key(prior)
+    active = set()
+    reasons = {}
+    for row in prior:
+        if (
+            not valid_job(row)
+            or row.get("lastSeen") != last
+            or row.get("closed")
+            or row.get("statusChecked")
+            or row.get("actuarialCredential")
+            or excluded_employer(row.get("company"))
+        ):
+            continue
+        uid = group(row)
+        if not needs_review(row, day=as_of):
+            active.add(uid)
+            continue
+        reason = next(
+            (
+                k
+                for k in (
+                    "talentPool",
+                    "publisherClosed",
+                    "applicationUnconfirmed",
+                    "staleListing",
+                )
+                if row.get(k)
+            ),
+            "ageOrMissingDate",
+        )
+        reasons.setdefault(uid, reason)
+    pending = reasons.keys() - active
+    reported = (
+        (previous.get("coverage") or {}).get("pendingReview")
+        if isinstance(previous.get("coverage"), dict)
+        else None
+    )
+    observed = {group(row) for row in updates if valid_job(row)}
+    recovered = {
+        group(row)
+        for row in updates
+        if valid_job(row)
+        and not (
+            row.get("closed")
+            or row.get("statusChecked")
+            or row.get("actuarialCredential")
+            or needs_review(row)
+            or excluded_employer(row.get("company"))
+            or (row.get("deadline") and row["deadline"] < today().isoformat())
+        )
+    }
+    return dict(
+        Counter(reasons[k] for k in pending),
+        reported=reported,
+        reconstructed=len(pending),
+        reobserved=len(pending & observed),
+        nowEligible=len(pending & recovered),
+    )
+
+
 def coverage(updates, statuses, old):
     automatic = [
         s
@@ -269,6 +339,27 @@ def coverage(updates, statuses, old):
         "pendingReview": len(pending),
         "newGroups": len(groups.keys() - historical),
         "categories": categories(representatives),
+        "newByCategory": categories(
+            {k: row for k, row in representatives.items() if k not in historical}
+        ),
+        "explicitGraduates": categories(
+            {
+                k: row
+                for k, row in representatives.items()
+                if row.get("experienceSignal") == "graduate"
+                and row.get("verification") == "verified"
+            }
+        ),
+        "mathGraduates": categories(
+            {
+                k: row
+                for k, row in representatives.items()
+                if row.get("experienceSignal") == "graduate"
+                and row.get("verification") == "verified"
+                and row.get("degreeSignal") is True
+                and row.get("source") == "Lokr"
+            }
+        ),
         "uniqueExperience": signals(representatives),
         "categoryExperience": {
             name: signals(
@@ -430,6 +521,7 @@ def run(path, feeds_only=False, jooble_key=None, alert_credentials=None):
         for s in statuses
     )
     report = coverage(updates, statuses, old)
+    report["previousReview"] = review_audit(previous, updates)
     if feeds_only:
         statuses.extend(
             {**v, "cooldown": True, "checked": 0, "found": 0}

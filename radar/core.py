@@ -475,6 +475,12 @@ def match(title, description, location, *, allow_review=False):
         and re.search(r"tabulation|quantitative|data analys", description)
     ):
         category = "Data & BI"
+    elif (
+        title == "research analyst"
+        and "management consulting" in description
+        and "data analysis" in description
+    ):
+        category = "Consulting & Advisory"
     elif ADVISORY.search(title) or (
         re.search(r"\bproject analyst\b", title)
         and re.search(r"\b(?:consulting|consultancy|our consultants)\b", description)
@@ -523,7 +529,7 @@ def match(title, description, location, *, allow_review=False):
     graduate = bool(
         graduating
         or re.search(
-            r"\bfresh graduates? (?:dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
+            r"\bfresh graduates? (?:or final year students from all majors?|dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
             r"|\bindividuals who are completing or have recently completed a bachelor.s degree\b",
             description,
         )
@@ -753,6 +759,8 @@ def key(job):
     location = normalized("location")
     if location == "indonesia kota tidak disebut":
         location = "indonesia"
+    if company == "deloitte southeast asia" and "amplify program" in normalized("title"):
+        company = "deloitte"
     if company == "bank central asia":
         company = "bca"
     if company == "funding societies modalku group":

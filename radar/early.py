@@ -18,7 +18,9 @@ IOH = "Indosat Ooredoo Hutchison"
 MUF = "Mandiri Utama Finance"
 # MUF is testable with saved public responses but denied access from hosted
 # runners. Do not schedule another request while access remains unresolved.
-SOURCES = (IOH, ITS)
+SKHA = "Skha Consulting"
+SKHA_HOME = "https://skha.co.id/join-the-team/"
+SOURCES = (IOH, ITS, SKHA)
 CAMPUS = "https://careers.its.ac.id/lowongan"
 OFFICE = "https://future.muf.co.id"
 INDOSAT = "https://careers.ioh.co.id/"
@@ -275,6 +277,61 @@ def muf_detail(client, url, title):
     return row
 
 
+def skha_list(client):
+    page = read(client, SKHA_HOME)
+    links = page.select('main a[href^="https://skha.co.id/job/"]')
+    if not links:
+        raise ValueError
+    for a in links:
+        title = text(a)
+        if not re.search(
+            r"\b(?:graduate|analyst|actuarial|trainee|associate consultant)\b",
+            title,
+            re.I,
+        ):
+            continue
+        if not re.fullmatch(r"https://skha\.co\.id/job/[a-z0-9-]{2,100}/", a["href"]):
+            raise ValueError
+        yield a["href"], title
+
+
+def skha_detail(client, url, title):
+    page = read(client, url)
+    if (
+        page.select_one('link[rel="canonical"]')["href"] != url
+        or text(page.select_one("main h1")) != title
+    ):
+        raise ValueError
+    body = text(page.select_one("main"))
+    if re.search(
+        r"no longer accepting applicants|applications (?:are )?closed", body, re.I
+    ):
+        return None
+    form = page.select_one("main form.forminator-custom-form")
+    if (
+        not form
+        or not form.select_one("input[type=file]")
+        or not form.select_one("button.forminator-button-submit")
+        or "APPLY NOW" not in body
+    ):
+        raise ValueError
+    qualifications = text(page.select_one("main .job_qualifications"))
+    if not re.search(
+        r"\b(?:all majors?|mathematics|matematika|any major)\b", qualifications, re.I
+    ):
+        return None
+    desc = text(page.select_one("main .job_description")) + " " + qualifications
+    found = job(SKHA, url, title, desc)
+    if found:
+        if "based in Jakarta" in qualifications and "Jakarta" in text(
+            page.select_one("main h1").parent.parent
+        ):
+            found["location"] = "Jakarta"
+        found["evidence"] = qualifications[:950]
+        found["degreeSignal"] = True
+    return found
+
+
 def search(name, client=None, partner=None):
     if client is None:
         client = Client(20 if name == ITS else 6)
@@ -287,7 +344,11 @@ def search(name, client=None, partner=None):
         if name == IOH:
             rows = indosat(client, partner or Client(6))
             return rows, health(1)
-        listing, detail = (campus, campus_detail) if name == ITS else (muf, muf_detail)
+        listing, detail = {
+            ITS: (campus, campus_detail),
+            MUF: (muf, muf_detail),
+            SKHA: (skha_list, skha_detail),
+        }[name]
         for args in listing(client):
             if args[0] in seen:
                 continue

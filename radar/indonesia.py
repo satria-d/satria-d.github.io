@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
+from radar.confirmation import FOCUS, MATH, confirmation, eligible
 from radar.boards import closing_date, date_id
 from radar.collect import health
 from radar.core import (
@@ -17,6 +18,7 @@ from radar.core import (
     clean,
     excluded_employer,
     finance_category,
+    function_title,
     match,
     sourced_date,
     today,
@@ -90,7 +92,7 @@ def rank(title, company):
         r"\b(?:warehouse|fleet management associate|medical underwriter)\b", title, re.I
     ):
         return None
-    title = clean(re.sub(r"[-–—/&,]+", " ", title.lower()))
+    title = clean(re.sub(r"[-–—/&,]+", " ", function_title(title)))
     if SENIOR.search(title) or re.search(
         r"\b(?:sales|marketing|engineer|agent|collector|telesales|developer)\b", title
     ):
@@ -157,7 +159,25 @@ def detail(name, row, data):
         return None
     fit = match(title, desc, location)
     if fit:
+        flags = {}
+        if name == LOKR and fit["category"] in FOCUS:
+            flags["degreeSignal"] = bool(MATH.search(desc))
+            flags["applicationUnconfirmed"] = fit[
+                "experienceSignal"
+            ] == "title_only" or (
+                not flags["degreeSignal"]
+                and bool(
+                    re.search(
+                        r"degree in engineering \(all disciplines|(?:s1|s2) teknik, semua disiplin",
+                        desc,
+                        re.IGNORECASE,
+                    )
+                )
+            )
+            # An unsuccessful recheck must not inherit an earlier positive flag.
+            flags["datedConfirmation"] = False
         return dict(
+            **flags,
             url=url,
             source=name,
             title=title,
@@ -188,6 +208,7 @@ def search(name, rotation=0, old=()):
     checked = 0
     completed = 0
     found = []
+    proofs = confirmed = 0
     try:
         client = Client(4)
         client.end = time.monotonic() + (365 if name == LOKR else 230)
@@ -350,6 +371,18 @@ def search(name, rotation=0, old=()):
                     job = detail(name, row, data)
                     if job:
                         found.append(job)
+                        if (
+                            proofs < 3
+                            and eligible(job)
+                            and client.end - time.monotonic() > 12
+                        ):
+                            proofs += 1
+                            stamp = confirmation(job, client.for_feed(job["url"]))
+                            if stamp:
+                                confirmed += 1
+                                job.update(
+                                    publisherConfirmedOn=stamp, datedConfirmation=True
+                                )
                     elif (name == LOKR and data.get("masih_dibuka") is False) or (
                         name == FUNGSI and data.get("status") in ("closed", "expired")
                     ):
@@ -380,6 +413,8 @@ def search(name, rotation=0, old=()):
         problem = FetchError("parse_error")
     return found, {
         **health(checked, problem),
+        "proofChecks": proofs,
+        "confirmed": confirmed,
         "discovered": len(candidates),
         "completedQueries": completed,
         "pendingDetails": len(pending) if completed else 0,
