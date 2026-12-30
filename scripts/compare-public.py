@@ -73,16 +73,28 @@ def main():
     if replay:
         data = json.load(sys.stdin)
         sample = Sample(data["entries"])
-        original = report(*freehire.search(sample))
+        rss, rss_status = feeds.syndication.search(Sample(data["rss"]))
+        assert rss_status["status"] == "ok"
+
+        def compare():
+            rows, info = freehire.search(sample)
+            assert info["status"] == "ok"
+            return report(rows + rss, info)
+
+        original = compare()
         freehire.QUERIES = tuple(map(tuple, data["queries"]))
-        expanded = report(*freehire.search(sample))
+        expanded = compare()
         print(json.dumps([original, expanded]))
         return
     if len(sys.argv) != 2:
         raise ValueError
     sample = Sample(interval=4)
 
+    rss_sample = Sample()
+
     def collect(name):
+        if name == feeds.syndication.NAME:
+            return feeds.syndication.search(rss_sample)
         if name == feeds.early.IOH:
             return feeds.early.search(name, Sample(), Sample())
         return feeds.collect_remote(name, [], client=Sample())
@@ -96,7 +108,13 @@ def main():
     old = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--offline"],
         cwd=Path(sys.argv[1]).resolve(),
-        input=json.dumps({"entries": sample.entries, "queries": freehire.QUERIES}),
+        input=json.dumps(
+            {
+                "entries": sample.entries,
+                "rss": rss_sample.entries,
+                "queries": freehire.QUERIES,
+            }
+        ),
         capture_output=True,
         text=True,
         check=True,
@@ -107,7 +125,8 @@ def main():
     assert baseline["queries"] == info["completedQueries"] == len(freehire.QUERIES)
     assert baseline["checked"] == info["checked"]
     print("BASELINE", json.dumps(baseline))
-    print("MATCHER", json.dumps(report(rows, info)))
+    rss_rows, _ = others[feeds.syndication.NAME].result()
+    print("MATCHER", json.dumps(report(rows + rss_rows, info)))
     full = rows.copy()
     healthy = info["status"] == "ok"
     for name, future in others.items():

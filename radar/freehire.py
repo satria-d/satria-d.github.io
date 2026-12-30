@@ -56,7 +56,7 @@ BASE_QUERIES = tuple((term, None) for term in WIDE) + EXTRA
 # Keep original windows intact. The publisher filter alone misses listings
 # whose titles are indexed under the graduate programme rather than the function.
 QUERIES = BASE_QUERIES + (
-    ("analyst program", None),
+    ("actuarial valuation", "fulltext"),
     ("reserving", "fulltext"),
     ("actuarial modelling", "fulltext"),
     ("graduate development", "linkedin"),

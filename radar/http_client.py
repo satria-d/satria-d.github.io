@@ -92,7 +92,10 @@ class Client:
         with method(
             url,
             **({"json": payload} if payload is not None else {}),
-            timeout=(min(5, remaining), min(12, remaining)),
+            timeout=(
+                min(8 if origin(url) == "careers.its.ac.id" else 5, remaining),
+                min(25 if origin(url) == "careers.its.ac.id" else 12, remaining),
+            ),
             headers={
                 "User-Agent": AGENT
                 + "/1.0 (personal career tracker; public pages only)",

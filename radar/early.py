@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from bs4 import BeautifulSoup
 
-from radar.boards import date_id
+from radar.boards import closing_date, date_id
 from radar.collect import CLOSED, health
 from radar.core import clean, excluded_employer, match, today
 from radar.direct import LOCAL, text
@@ -16,7 +16,9 @@ from radar.http_client import Client, FetchError
 ITS = "ITS Career Center"
 IOH = "Indosat Ooredoo Hutchison"
 MUF = "Mandiri Utama Finance"
-SOURCES = (IOH, ITS, MUF)
+# MUF is testable with saved public responses but denied access from hosted
+# runners. Do not schedule another request while access remains unresolved.
+SOURCES = (IOH, ITS)
 CAMPUS = "https://careers.its.ac.id/lowongan"
 OFFICE = "https://future.muf.co.id"
 INDOSAT = "https://careers.ioh.co.id/"
@@ -44,6 +46,10 @@ def job(name, url, title, desc, *, company=None, deadline=None, review=False):
         or len(desc) < 90
     ):
         raise ValueError
+    stated = closing_date(desc)
+    if deadline and stated and deadline != stated:
+        raise ValueError
+    deadline = deadline or stated
     if (
         excluded_employer(company)
         or CLOSED.search(desc)
@@ -272,7 +278,10 @@ def muf_detail(client, url, title):
 
 
 def search(name, client=None, partner=None):
-    client = client or Client(6)
+    if client is None:
+        client = Client(6)
+        if name == ITS:
+            client.end += 100
     rows = []
     seen = set()
     issue = None
