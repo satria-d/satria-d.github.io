@@ -128,10 +128,11 @@ try {
   console.log('SYNC_COUNTS ' + JSON.stringify({
     ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
       'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview']),
-    ...Object.fromEntries(['Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
+    categories: stats(data.coverage?.categories, ['Aktuaria','Asuransi','Underwriting','Graduate Programs','MT / ODP','Risk & Kredit','Perbankan','Data & BI','Consulting & Advisory']),
+    ...Object.fromEntries(['Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Maybank Indonesia','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
       const info = data.sources.find(s => s.source === name);
       return [name, !info || info.cooldown ? {} : {
-        ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'rechecked', 'withdrawn']),
+        ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'publisherIds', 'rechecked', 'withdrawn']),
         publishers: stats(info.viaPublisher, ['JobStreet', 'LinkedIn']),
       }];
     })),

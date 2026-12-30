@@ -101,7 +101,7 @@ def listing_id_for(url, api_id=None):
         return match_id[1]
     match_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
     if not match_id:
-        redirect = re.match(r"/(?:redirect|click|out)(?:/|$)", path, re.I)
+        redirect = re.match(r"/(?:redirect|click|out)(?:/|$)", path, re.IGNORECASE)
         raise InvalidLink("redirect" if redirect else "path")
     return match_id[1]
 

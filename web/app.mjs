@@ -540,16 +540,17 @@ function setup() {
         );
       if (!s.cooldown && s.source === 'Kalibrr' && Number.isSafeInteger(s.enriched))
         info.append(el('small', s.enriched + ' ringkasan dengan deskripsi dari halaman daftar'));
-      if (!s.cooldown && ['Jooble Indonesia', 'Freehire'].includes(s.source)) {
+      if (!s.cooldown && ['Jooble Indonesia', 'Freehire', 'Info Loker Banten'].includes(s.source)) {
         for (const board of ['JobStreet', 'LinkedIn', 'Kalibrr']) {
           const count = s.viaPublisher?.[board];
           if (Number.isSafeInteger(count) && count > 0)
-            info.append(el('small', count + ' posisi via ' + (s.source === 'Freehire' ? 'Freehire' : 'Jooble') + ' · penerbit ' + board));
+            info.append(el('small', count + ' posisi via ' + s.source + ' · penerbit ' + board));
         }
         const metrics = [
           [s.indexGraduate, 'posisi dengan sinyal lulusan baru dari agregator'],
           [s.indexRecentDegree, 'juga menyebut Matematika atau semua jurusan pada iklan yang ditandai baru'],
           [s.apiRequests, 'permintaan API'],
+          [s.awayRows, 'tautan pengalihan Jooble dengan ID sesuai'],
           [s.invalidRows, 'iklan dilewati'],
           [s.repeatedIds, 'ID berulang'],
         ].filter(([n]) => Number.isSafeInteger(n) && n >= 0);
@@ -883,8 +884,16 @@ export function card(j) {
   }
   if (sourcesOf(j).includes('Jobs Every Hour'))
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
+  if (j.source === 'Info Loker Banten' && /^https:\/\/infolokerbanten\.com\/[a-z0-9-]+\/?$/.test(j.articleUrl))
+    article.append(safeLink(j.articleUrl, 'Baca ringkasan Info Loker Banten · tautan JobStreet belum diperiksa'));
+  if (j.multiDepartment)
+    article.append(el('small', 'Magang lintas divisi. Penempatan di aktuaria belum dipastikan.', 'verification'));
+  if (j.source === 'Jooble Indonesia' && j.url.startsWith('https://id.jooble.org/away/'))
+    article.append(el('small', 'Jooble akan mengalihkan ke situs lain. Tujuan akhir belum diperiksa.', 'verification'));
   if (j.review)
-    article.append(el('small', j.talentPool
+    article.append(el('small', j.applicationUnconfirmed
+      ? (j.source === 'Info Loker Banten' ? 'Lama pengalaman belum jelas. Periksa iklan aslinya.' : 'Program tercantum di portal perusahaan. Pembukaan pendaftaran belum terkonfirmasi.')
+      : j.talentPool
       ? 'Perusahaan menampung lamaran untuk peluang mendatang. Belum ada kepastian rekrutmen aktif.'
       : j.publisherClosed ? 'Iklan pada agregator telah ditutup. Status di perusahaan belum terkonfirmasi.'
       : 'Kebaruan iklan belum terkonfirmasi. Periksa status dan tenggat pada sumber.', 'verification'));

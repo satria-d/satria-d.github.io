@@ -60,7 +60,7 @@ FOCUS = re.compile(
 )
 
 
-def listing(post):
+def listing(post, *, retain_for_review=False):
     if post.get("closed_at") or post["countries"] != ["id"] or not post.get("location"):
         return None
     publisher = required(post["source"]).lower()
@@ -149,7 +149,14 @@ def listing(post):
         return None
     if (today() - date.fromisoformat(seen)).days > 7 and (
         fit["experienceSignal"] != "graduate"
-        or fit["category"] not in {"MT / ODP", "Graduate Programs"}
+        or (
+            fit["category"] not in {"MT / ODP", "Graduate Programs"}
+            and not (
+                retain_for_review
+                and fit["category"] == "Aktuaria"
+                and re.search(r"\b(?:mathematics|matematika)\b", desc, re.I)
+            )
+        )
     ):
         return None
     if publisher == "workday" and company.lower() == "dbs":
@@ -268,7 +275,7 @@ def recheck(client, old, rows):
                 {k: item[k] for k in ("url", "company", "title", "source")}
                 | {"verification": "snippet", "publisherClosed": True, "closed": False}
             )
-        elif row := listing(data):
+        elif row := listing(data, retain_for_review=True):
             if key(row) == key(item):
                 rows[row["url"]] = row
     return checked, withdrawn
@@ -312,7 +319,7 @@ def search(client=None, old=()):
                     if slug in seen:
                         continue
                     seen.add(slug)
-                    row = listing(post)
+                    row = listing(post, retain_for_review=True)
                     if (
                         row
                         and publisher is not None
