@@ -52,7 +52,7 @@ REMOTE = (
     consulting.MARSH,
     freehire.NAME,
     flin.NAME,
-    *direct.PAGES,
+    *direct.SCHEDULED,
     syndication.NAME,
     *indonesia.ENDPOINTS,
 )

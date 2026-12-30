@@ -544,7 +544,7 @@ function setup() {
         for (const board of ['JobStreet', 'LinkedIn', 'Kalibrr']) {
           const count = s.viaPublisher?.[board];
           if (Number.isSafeInteger(count) && count > 0)
-            info.append(el('small', count + ' posisi via ' + s.source + ' · penerbit ' + board));
+            info.append(el('small', count + ' posisi via ' + (s.source === 'Jooble Indonesia' ? 'Jooble' : s.source) + ' · penerbit ' + board));
         }
         const metrics = [
           [s.indexGraduate, 'posisi dengan sinyal lulusan baru dari agregator'],

@@ -129,7 +129,7 @@ try {
     ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
       'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview']),
     categories: stats(data.coverage?.categories, ['Aktuaria','Asuransi','Underwriting','Graduate Programs','MT / ODP','Risk & Kredit','Perbankan','Data & BI','Consulting & Advisory']),
-    ...Object.fromEntries(['Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Maybank Indonesia','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
+    ...Object.fromEntries(['Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Bank Sinarmas','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
       const info = data.sources.find(s => s.source === name);
       return [name, !info || info.cooldown ? {} : {
         ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'publisherIds', 'rechecked', 'withdrawn']),

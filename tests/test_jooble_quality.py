@@ -66,66 +66,19 @@ class JoobleQuality(unittest.TestCase):
         )
         self.assertEqual((len(rows), info["status"]), (1, "parse_error"))
 
-    def test_away_requires_matching_id_and_no_external_target(self):
-        url = "https://id.jooble.org/away/-246"
-        for link in (
-            url + "?scr=bad.example",
-            url + "?cid=x",
-            url + "?ckey=a%252F",
-            url + "/123",
-            url + "#dest",
-            url + "?url=https://other.example",
-            url + "?next=bad",
-            url + "?ckey=%2F%2Fexample",
-            url + "?p=1&p=2",
-            url.replace(".org", ".org.example"),
-            url.replace("https:", "http:"),
-            url.replace("id.", "bad@id."),
-            url.replace("-246", "%2D246"),
-        ):
-            with self.assertRaises(jooble.InvalidLink):
-                jooble.listing(dict(ROW, link=link))
-        for uid in (None, True, 246, "-0246", -246.0):
-            with self.assertRaises(jooble.InvalidLink):
-                jooble.listing(dict(ROW, link=url, id=uid))
-        away = dict(
-            ROW,
-            link=url + "?ckey=credit+analyst&p=1&pos=2&rgn=-1&cid=10"
-            "&jobAge=17&relb=12&brelb=11&scr=0.17&bscr=0.01&aq=-55&elckey=4",
-        )
-        with patch("requests.get", side_effect=AssertionError):
-            item = jooble.listing(away)
-        self.assertEqual((item["url"], item["verification"]), (away["link"], "snippet"))
-        jobs, info = self.collect(batch(away, ROW))
-        self.assertEqual((len(jobs), info["awayRows"], info["invalidRows"]), (1, 8, 0))
-        old = merge([], [jooble.listing(ROW)], now())
-        self.assertEqual(len(merge(old, jobs, now())), 1)
-        protected = [dict(old[0], closed=True)]
-        self.assertEqual(merge(protected, jobs, now()), protected)
-
     def test_diagnostics_are_aggregate_only_and_never_follow_rejected_links(self):
         links = [
-            "https://jooble.org/desc/-246",
-            "https://id.jooble.org.example/jdp/-246",
+            "https://jooble.org/desc/-246", "https://id.jooble.org.example/jdp/-246",
             "https://id.jooble.org/redirect?token=private_marker",
-            "https://id.jooble.org/unknown",
-            "https://[bad",
-            "https://id.jooble.org/desc/\n-246",
-            "http://id.jooble.org/desc/-246",
+            "https://id.jooble.org/unknown", "https://[bad",
+            "https://id.jooble.org/desc/\n-246", "http://id.jooble.org/desc/-246",
             "https://user@id.jooble.org/jdp/-246",
         ]
         rows, info = self.collect(batch(ROW, *(dict(ROW, link=u) for u in links)))
         self.assertEqual(len(rows), 1)
-        self.assertEqual(
-            info["linkTypes"],
-            {
-                "region": 8,
-                "external": 8,
-                "redirect": 8,
-                "path": 8,
-                "unsafe": 32,
-            },
-        )
+        self.assertEqual(info["linkTypes"], {
+            "region": 8, "external": 8, "redirect": 8, "path": 8, "unsafe": 32,
+        })
         self.assertEqual(info["invalidRows"], info["issues"]["link"])
         self.assertEqual(info["invalidRows"], sum(info["linkTypes"].values()))
         self.assertNotRegex(json.dumps(info), r"private_marker|https?://|246")

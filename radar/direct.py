@@ -13,12 +13,14 @@ from radar.http_client import Client, FetchError
 
 LIFE = "PFI Mega Life"
 BANK = "Maybank Indonesia"
+SIN = "Bank Sinarmas"
 RE = "Atlas Reinsurance Broker"
 ADVISORY = "RWI Consulting"
 INS = "MSIG Indonesia"
 CAR = "CAR Life Insurance"
 ROOT = "https://www.msig.co.id"
 PAGES = {
+    SIN: "https://www.banksinarmas.com/id/karir/lowongan",
     LIFE: "https://megalife.co.id/karir/lowongan-pekerjaan",
     BANK: "https://www.maybank.co.id/Career/FreshGraduates",
     RE: "https://atlasre.co.id/en/career",
@@ -26,6 +28,9 @@ PAGES = {
     INS: ROOT + "/job-positions",
     CAR: "https://www.car.co.id/karir/internship/",
 }
+# Maybank's programme directory is readable locally, but the scheduled
+# runner received 403. Retain its parser for offline checks only.
+SCHEDULED = tuple(name for name in PAGES if name != BANK)
 LOCAL = "Indonesia (kota tidak disebut)"
 
 
@@ -107,6 +112,52 @@ def bank(card):
     return posting(BANK, title, text(card), url=url, review=True)
 
 
+def sinarmas(client, card):
+    url = card["href"]
+    if not re.fullmatch(re.escape(PAGES[SIN]) + r"/detail/[1-9]\d{0,8}", url):
+        raise ValueError
+    title = text(card.select_one(".spanposisi"))
+    summary = text(card)
+    end = re.search(r"Expired\s*:\s*(\d{4}-\d{2}-\d{2})\b", summary)
+    city = re.search(r"Lokasi\s*:\s*(.{2,140})$", summary)
+    if not end or not city:
+        raise ValueError
+    due = datetime.strptime(end[1], "%Y-%m-%d").date()
+    if due < today() or not re.search(
+        r"\b(?:trainee|graduate|development|mdp|odp|analyst|analis|risk|treasury|data|banking operations)\b",
+        title,
+        re.I,
+    ):
+        return
+    header = read(client, url).select_one("h1")
+    if text(header) != title:
+        raise ValueError
+    detail = text(header.parent)
+    if "lowongan tidak aktif" in detail.casefold():
+        return
+    period = re.search(
+        r"Periode Apply\s*:\s*(\d{2}-\d{2}-\d{4}) s/d (\d{2}-\d{2}-\d{4})", detail
+    )
+    if not period or datetime.strptime(period[2], "%d-%m-%Y").date() != due:
+        raise ValueError
+    if datetime.strptime(period[1], "%d-%m-%Y").date() > today():
+        return
+    row = posting(
+        SIN,
+        title,
+        detail,
+        url=url,
+        city=city[1],
+        review=not any(
+            re.search(r"\b(?:apply|lamar)\b", text(a), re.I)
+            for a in header.parent.select("a,button")
+        ),
+    )
+    if row:
+        row["deadline"] = due.isoformat()
+    return row
+
+
 def atlas(card):
     title = text(card.select_one("h3"))
     if not re.search(r"reinsurance|actuar|underwrit|reserving", title, re.IGNORECASE):
@@ -137,7 +188,10 @@ def advisory(card):
         for x in ("General Qualifications", "Responsibilities", "Jakarta–Tangerang")
     ):
         raise ValueError
-    if not any(a.get_text(strip=True).lower() == "applynow" for a in card.select("a")):
+    if not any(
+        re.fullmatch(r"apply\s*now", a.get_text(strip=True), re.I)
+        for a in card.select("a")
+    ):
         raise ValueError
     return posting(ADVISORY, title, desc, city="Jakarta–Tangerang")
 
@@ -238,7 +292,19 @@ def search(name, client=None):
                 )
             ):
                 raise ValueError
-            if name == BANK:
+            if name == SIN:
+                cards = soup.select("a[href]:has(.spanposisi)")
+                if not cards and re.search(
+                    r"Fresh Graduated 0 Open position", text(soup)
+                ):
+                    return [], health(0)
+                if len(cards) > 16:
+                    cards = cards[:16]
+                    issue = FetchError("parse_error")
+
+                def parse(node):
+                    return sinarmas(client, node)
+            elif name == BANK:
                 cards = [
                     a.find_parent("div", class_="row")
                     for a in soup.select("a.apply-now")

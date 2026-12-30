@@ -79,7 +79,7 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         others = {
             name: pool.submit(feeds.collect_remote, name, [], client=Sample())
-            for name in (*feeds.direct.PAGES, feeds.syndication.NAME)
+            for name in (*feeds.direct.SCHEDULED, feeds.syndication.NAME)
         }
         rows, info = freehire.search(sample)
     old = subprocess.run(

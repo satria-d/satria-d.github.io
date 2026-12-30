@@ -100,7 +100,7 @@ function sameRegion(place, region) {
 const indexes = new Set(['Info Loker Banten', 'Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
 function needsReview(j, now) {
   if (j.applicationUnconfirmed || j.talentPool || j.staleListing || j.publisherClosed) return true;
-  const direct = ['FLIN', 'KPMG', 'Maybank Indonesia', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
+  const direct = ['FLIN', 'KPMG', 'Bank Sinarmas', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
   if (!direct && !indexes.has(j.source)) return false;
   function recent(value, limit) {
     const age = daysAgo(text(value), now);
