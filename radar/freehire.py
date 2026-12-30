@@ -52,7 +52,16 @@ EXTRA = (
     ("data", "linkedin"),
     ("financial", ""),
 )
-QUERIES = tuple((term, None) for term in WIDE) + EXTRA
+BASE_QUERIES = tuple((term, None) for term in WIDE) + EXTRA
+# Keep original windows intact. The publisher filter alone misses listings
+# whose titles are indexed under the graduate programme rather than the function.
+QUERIES = BASE_QUERIES + (
+    ("analyst program", None),
+    ("reserving", "fulltext"),
+    ("actuarial modelling", "fulltext"),
+    ("graduate development", "linkedin"),
+    ("pricing", "linkedin"),
+)
 BOARDS = {"linkedin": "LinkedIn", "jobstreet": "JobStreet", "kalibrr": "Kalibrr"}
 FOCUS = re.compile(
     r"\b(?:financial services|bank\w*|risk|analytics|credit|insurance|asuransi|consulting|finance|financing|fintech|multifinance|data analysis|perbankan|kredit|pembiayaan)\b",
@@ -129,6 +138,12 @@ def listing(post, *, retain_for_review=False):
     ) and not re.search(
         r"mathematics|matematika|semua jurusan|any major", desc, re.IGNORECASE
     ):
+        return None
+    if re.search(
+        r"\b(?:program studi|jurusan) (?:teknologi informasi|sistem informasi|teknik informatika|ilmu komputer)\b",
+        desc,
+        re.I,
+    ) and not re.search(r"matematika|mathematics|semua jurusan|any major", desc, re.I):
         return None
     deadline = closing_date(desc)
     if deadline and deadline < today().isoformat():

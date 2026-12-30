@@ -1,0 +1,31 @@
+name: Compare public vacancy coverage on one sample
+on:
+  push:
+    branches: [work/radar-early-careers]
+    paths: ['.github/workflows/radar-public-compare.yml']
+permissions:
+  contents: read
+jobs:
+  paired:
+    if: github.event.before == '3139c5a81b98cdba9caeb9d7ed52719c177402e6' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            radar
+            scripts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 3139c5a81b98cdba9caeb9d7ed52719c177402e6
+          path: previous
+          sparse-checkout: |
+            radar
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python scripts/compare-public.py previous

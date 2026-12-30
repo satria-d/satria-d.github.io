@@ -55,6 +55,7 @@ def measure(rows):
             "categories",
             "uniqueExperience",
             "pendingReview",
+            "uniqueRecent",
         )
     }
 
@@ -70,27 +71,39 @@ def report(rows, info):
 
 def main():
     if replay:
-        sample = Sample(json.load(sys.stdin))
-        print(json.dumps(report(*freehire.search(sample))))
+        data = json.load(sys.stdin)
+        sample = Sample(data["entries"])
+        original = report(*freehire.search(sample))
+        freehire.QUERIES = tuple(map(tuple, data["queries"]))
+        expanded = report(*freehire.search(sample))
+        print(json.dumps([original, expanded]))
         return
     if len(sys.argv) != 2:
         raise ValueError
     sample = Sample(interval=4)
+
+    def collect(name):
+        if name == feeds.early.IOH:
+            return feeds.early.search(name, Sample(), Sample())
+        return feeds.collect_remote(name, [], client=Sample())
+
     with ThreadPoolExecutor(4) as pool:
         others = {
-            name: pool.submit(feeds.collect_remote, name, [], client=Sample())
-            for name in (*feeds.direct.SCHEDULED, feeds.syndication.NAME)
+            name: pool.submit(collect, name)
+            for name in (*feeds.early.SOURCES, feeds.syndication.NAME)
         }
         rows, info = freehire.search(sample)
     old = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--offline"],
         cwd=Path(sys.argv[1]).resolve(),
-        input=json.dumps(sample.entries),
+        input=json.dumps({"entries": sample.entries, "queries": freehire.QUERIES}),
         capture_output=True,
         text=True,
         check=True,
     )
-    baseline = json.loads(old.stdout)
+    original, baseline = json.loads(old.stdout)
+    print("ORIGINAL", json.dumps(original))
+    assert original["queries"] == len(freehire.BASE_QUERIES)
     assert baseline["queries"] == info["completedQueries"] == len(freehire.QUERIES)
     assert baseline["checked"] == info["checked"]
     print("BASELINE", json.dumps(baseline))
@@ -111,6 +124,7 @@ def main():
                         for k in (
                             "checked",
                             "publisherIds",
+                            "viaPublisher",
                             "completedQueries",
                             "http",
                             "status",
