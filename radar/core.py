@@ -146,6 +146,10 @@ def finance_category(title, description=""):
         title,
     ):
         return None
+    if re.search(r"\baml cft monitoring (?:and )?reporting\b", title) and re.search(
+        r"\b(?:apu|ppt|anti money laundering|ppatk)\b", description
+    ):
+        return "Risk & Kredit"
     if re.search(r"\b(?:aktuar|actuar)", title) and not re.search(
         r"\b(?:lecturer|tutor|teacher|recruiter|dosen)\b", title
     ):
@@ -161,6 +165,11 @@ def finance_category(title, description=""):
         title + " " + description,
     ):
         return "Perbankan"
+    if re.search(r"\b(?:model(?:l)?ing|pemodelan)\b", title) and re.search(
+        r"\b(?:actuarial models?|model aktuaria|actuarial modelling|actuarial modeling|prophet actuarial|actuarial projections?)\b",
+        description,
+    ):
+        return "Aktuaria"
     if TECHNICAL.search(title) and (
         INSURANCE.search(title)
         or re.search(
@@ -273,7 +282,12 @@ def match(title, description, location, *, allow_review=False):
         title,
     ):
         return None
-    if re.search(
+    combined_track = (
+        re.fullmatch(r"management trainee operations maintenance", title)
+        and re.search(r"\b(?:matematika|mathematics)\b", description)
+        and re.search(r"\boperations\s*:", description)
+    )
+    if not combined_track and re.search(
         r"\b(?:modern trade|merchandiser|quality assurance|mechanic|maintenance|surveyor|cashier|promotor|account payable|front end|back end|full stack|it audit|legal counsel|talent acquisition|audit manager|relationship officer sales)\b",
         title,
     ):
@@ -304,6 +318,12 @@ def match(title, description, location, *, allow_review=False):
     )
     description = re.sub(
         r"\b(?:a )?maximum of (?=\d+ (?:years?|yrs?)\b)", "up to ", description
+    )
+    # In Indonesian the maximum may precede the whole experience clause.
+    description = re.sub(
+        r"\b(?:maksimal|maksimum|maks\.?) (?:memiliki )?pengalaman(?: kerja)?(?: selama)? ([012]) tahun\b",
+        r"pengalaman kerja maksimal \1 tahun",
+        description,
     )
     # Keep upper bounds separate from mandatory minimum experience.
     cap = bool(
@@ -502,6 +522,11 @@ def match(title, description, location, *, allow_review=False):
     # Positive years or professional qualifications override ambiguous graduate hints.
     graduate = bool(
         graduating
+        or re.search(
+            r"\bfresh graduates? (?:dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
+            r"|\bindividuals who are completing or have recently completed a bachelor.s degree\b",
+            description,
+        )
         or re.search(r"\bfresh graduates? \(open to all majors\)", description)
         or re.search(
             r"\bgraduates who have completed an accredited university degree\b"

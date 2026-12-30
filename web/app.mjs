@@ -886,6 +886,10 @@ export function card(j) {
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
   if (j.source === 'Info Loker Banten' && /^https:\/\/infolokerbanten\.com\/[a-z0-9-]+\/?$/.test(j.articleUrl))
     article.append(safeLink(j.articleUrl, 'Baca ringkasan Info Loker Banten · tautan JobStreet belum diperiksa'));
+  if (j.source === 'ITS Career Center' && j.campusLogin)
+    article.append(el('small', 'Iklan publik dari ITS. Portal meminta akun pelamar. Periksa akses dan syarat program sebelum mendaftar.', 'verification'));
+  if (j.source === 'Indosat Ooredoo Hutchison')
+    article.append(el('small', 'Tautan Ambiz dicantumkan oleh Indosat. Periode lamaran dicocokkan dengan pengumuman perusahaan.', 'verification'));
   if (j.multiDepartment)
     article.append(el('small', 'Magang lintas divisi. Penempatan di aktuaria belum dipastikan.', 'verification'));
   if ([j.url, ...(j.links || []).map(link => link.url)].some(url =>
