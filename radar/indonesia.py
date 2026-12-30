@@ -301,6 +301,7 @@ def search(name, rotation=0, old=()):
             variants = (
                 {
                     "graduate analyst": "actuarial analyst",
+                    "actuary": "actuarial pricing",
                     "insurance analyst": "reinsurance",
                     "banking": "valuation",
                 },
@@ -317,10 +318,15 @@ def search(name, rotation=0, old=()):
                 {
                     "insurance analyst": "actuarial valuation",
                     "Seven Retail": "actuarial analyst",
+                    "Shopee": "actuarial pricing",
+                    "Cermati": "graduate program",
                     "business analyst": "graduate development",
                 },
             )[rotation % 4]
             queries = [variants.get(query, query) for query in queries]
+            # Protect narrow searches from truncation and a slow final batch.
+            focus = ["actuarial", "actuarial pricing", "graduate program"]
+            queries = focus + [q for q in queries if q not in focus]
         # Reserve time for late queries, then use spare capacity up to the
         # existing per-source cap. Stop before a likely client budget overrun.
         for start in range(0, len(queries), 4):

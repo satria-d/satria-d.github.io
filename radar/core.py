@@ -685,6 +685,15 @@ def merge(previous, updates, timestamp):
         # A summary cannot re-open a closed job or downgrade a detailed verification.
         if incoming.get("verification") == "snippet" and uid[0] in protected:
             continue
+        if (
+            old
+            and old.get("source") != incoming.get("source")
+            and incoming.get("verification") == "snippet"
+            and incoming.get("applicationUnconfirmed")
+            and not old.get("applicationUnconfirmed")
+        ):
+            # A weaker cross-post must not replace the original publisher's evidence.
+            continue
         if incoming.get("verification") != "snippet" or incoming.get("closed"):
             protected.add(uid[0])
         row = {

@@ -186,6 +186,9 @@ class SectorRotation(TestCase):
                 self.assertEqual(
                     (len(set(queries)), status["completedQueries"]), (24, 24)
                 )
+                self.assertEqual(
+                    queries[:3], ["actuarial", "actuarial pricing", "graduate program"]
+                )
                 terms.update(queries)
         self.assertTrue(
             {

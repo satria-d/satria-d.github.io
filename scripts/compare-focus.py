@@ -53,6 +53,7 @@ def listings():
     selected = {}
     for term in (
         "actuarial",
+        "actuarial pricing",
         "graduate program",
         "graduate analyst",
         "graduate trainee",
@@ -152,6 +153,11 @@ def main():
     print("AFTER", json.dumps(report(new)))
     print("PORTALS", json.dumps(report(new + extra)))
     print("REFERRALS", health["reviewLinkedIn"], health["reviewJobStreet"])
+    print("MATH_PROOFS_BY_ROLE", json.dumps({
+        group: sum(bool(j.get("datedConfirmation")) and group in j["title"].lower()
+                   for j in new)
+        for group in ("pricing", "valuation", "reserving", "modelling", "graduate")
+    }))
     print("PROOFS", sum(bool(j.get("datedConfirmation")) for j in new))
     if health["status"] != "ok":
         raise SystemExit("Incomplete RSS collection")

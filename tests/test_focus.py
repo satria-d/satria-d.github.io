@@ -224,6 +224,11 @@ class Referrals(TestCase):
                 self.assertEqual(rows[0]["url"], target)
                 self.assertNotIn("postedAt", rows[0])
                 self.assertEqual(coverage(rows, [], [])["estimatedUnique"], 0)
+                trusted = dict(
+                    rows[0], source="Info Loker Banten", applicationUnconfirmed=False
+                )
+                (saved,) = merge([trusted], rows, "2026-12-31T00:00:00Z")
+                self.assertEqual(saved, trusted)
             for bad in [
                 rss.replace("TARGET", url + "?next=x"),
                 rss.replace("TARGET", linkedin.replace(".com/", ".com.invalid/")),
