@@ -50,6 +50,16 @@ def check(page, server):
     SubtleCrypto.prototype.deriveKey=function(...args){window.kdfs++;return orig.apply(this,args)};""")
     page.goto("http://127.0.0.1:" + str(server.server_port))
     page.locator("#gate").wait_for()
+    assert page.evaluate("""async () => {
+      const {card} = await import('./app.mjs');
+      const url = 'https://example.org/primary';
+      const node = card({title:'Analyst',company:'Example',source:'Example',url,
+        location:'Bandung',category:'Data & BI',match:85,
+        links:[{name:'Example',url},{name:'Jooble Indonesia',url:'https://id.jooble.org/away/123'}]});
+      const alt=node.querySelector('a[href^="https://id.jooble.org/away/"]');
+      return node.textContent.includes('Tujuan akhir belum diperiksa') &&
+        !!alt && alt.relList.contains('noreferrer') && alt.relList.contains('noopener');
+    }""")
     password = secrets.token_urlsafe(25)
 
     def fixture(mode):

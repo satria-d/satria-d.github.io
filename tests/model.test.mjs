@@ -460,3 +460,15 @@ test('Verification timestamps use the WIB date at the seven-day boundary', () =>
     assert.equal(daysAgo(value,now),null);
   assert.equal(filterJobs(normalized([row],now),{sort:'shortlist'},now).length,1);
 });
+
+test('portal notices and publisher ages never inflate active roles', () => {
+  const base = {...sample[1],lastVerified:'2026-11-21',verification:'verified'};
+  for (const source of ['PFI Mega Life','CAR Life Insurance','RWI Consulting','MSIG Indonesia','Atlas Reinsurance Broker','Bank Sinarmas']) {
+    assert.equal(normalized([{...base,source}],now)[0].review,false);
+    assert.equal(normalized([{...base,source,lastVerified:'2026-11-13'}],now)[0].review,true);
+    assert.equal(normalized([{...base,source,applicationUnconfirmed:true}],now)[0].review,true);
+  }
+  const board={...base,source:'Info Loker Banten',verification:'snippet'};
+  assert.equal(normalized([{...board,postedAt:'2026-11-06'}],now)[0].review,true);
+  assert.equal(normalized([{...board,postedAt:'2026-11-07'}],now)[0].review,false);
+});

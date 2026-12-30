@@ -888,7 +888,8 @@ export function card(j) {
     article.append(safeLink(j.articleUrl, 'Baca ringkasan Info Loker Banten · tautan JobStreet belum diperiksa'));
   if (j.multiDepartment)
     article.append(el('small', 'Magang lintas divisi. Penempatan di aktuaria belum dipastikan.', 'verification'));
-  if (j.source === 'Jooble Indonesia' && j.url.startsWith('https://id.jooble.org/away/'))
+  if ([j.url, ...(j.links || []).map(link => link.url)].some(url =>
+    typeof url === 'string' && url.startsWith('https://id.jooble.org/away/')))
     article.append(el('small', 'Jooble akan mengalihkan ke situs lain. Tujuan akhir belum diperiksa.', 'verification'));
   if (j.review)
     article.append(el('small', j.applicationUnconfirmed
