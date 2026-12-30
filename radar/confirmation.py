@@ -6,9 +6,9 @@ from datetime import timedelta
 
 from bs4 import BeautifulSoup
 
-from radar.boards import date_id
+from radar.boards import closing_date, date_id
 from radar.collect import CLOSED, nodes
-from radar.core import clean, sourced_date, today
+from radar.core import clean, match, sourced_date, today
 
 PUBLIC = re.compile(r"https://lokr\.id/job-opening/[a-z0-9-]{1,230}-([0-9a-f]{12})")
 MATH = re.compile(r"\b(?:mathematics|matematika)\b", re.IGNORECASE)
@@ -62,8 +62,15 @@ def confirmation(row, response):
     desc = clean(
         BeautifulSoup(post["description"], "html.parser").get_text(" ", strip=True)
     )
+    # The API and structured employer excerpt must agree on eligibility.
+    fit = match(row["title"], desc, row["location"])
+    end = closing_date(desc)
     if (
-        post["url"] != row["url"]
+        not fit
+        or fit["experienceSignal"] != "graduate"
+        or fit.get("actuarialCredential")
+        or (end and end < today().isoformat())
+        or post["url"] != row["url"]
         or ref["value"] != PUBLIC.fullmatch(row["url"])[1]
         or ref["name"] != row["company"]
         or post["hiringOrganization"]["name"] != row["company"]

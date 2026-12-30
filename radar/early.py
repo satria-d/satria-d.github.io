@@ -334,7 +334,7 @@ def skha_detail(client, url, title):
 
 def search(name, client=None, partner=None):
     if client is None:
-        client = Client(20 if name == ITS else 6)
+        client = Client({ITS: 20, SKHA: 15}.get(name, 6))
         if name == ITS:
             client.end += 160
     rows = []

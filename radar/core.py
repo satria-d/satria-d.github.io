@@ -529,7 +529,8 @@ def match(title, description, location, *, allow_review=False):
     graduate = bool(
         graduating
         or re.search(
-            r"\bfresh graduates? (?:or final year students from all majors?|dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
+            r"\bfinal.year student\s*/\s*fresh graduate in (?:mathematics|actuarial)\b"
+            r"|\bfresh graduates? (?:or final year students from all majors?|dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
             r"|\bindividuals who are completing or have recently completed a bachelor.s degree\b",
             description,
         )
@@ -759,7 +760,9 @@ def key(job):
     location = normalized("location")
     if location == "indonesia kota tidak disebut":
         location = "indonesia"
-    if company == "deloitte southeast asia" and "amplify program" in normalized("title"):
+    if company == "deloitte southeast asia" and "amplify program" in normalized(
+        "title"
+    ):
         company = "deloitte"
     if company == "bank central asia":
         company = "bca"
