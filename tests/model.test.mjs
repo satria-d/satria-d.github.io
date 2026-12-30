@@ -472,3 +472,15 @@ test('portal notices and publisher ages never inflate active roles', () => {
   assert.equal(normalized([{...board,postedAt:'2026-11-06'}],now)[0].review,true);
   assert.equal(normalized([{...board,postedAt:'2026-11-07'}],now)[0].review,false);
 });
+
+test('company and campus programmes expire on their deadline in WIB and go to review after seven days without a check', () => {
+  for (const source of ['ITS Career Center','Indosat Ooredoo Hutchison','Mandiri Utama Finance']) {
+    const row = {...sample[0],source,verification:'verified',lastVerified:'2026-11-21',deadline:'2026-11-21'};
+    const [current] = normalized([row], now);
+    assert.equal(current.closed, false);
+    assert.equal(current.review, false);
+    assert.equal(normalized([{...row,deadline:'2026-11-20'}],now)[0].closed, true);
+    assert.equal(normalized([{...row,lastVerified:'2026-11-13'}],now)[0].review, true);
+    assert.equal(normalized([{...row,applicationUnconfirmed:true}],now)[0].review, true);
+  }
+});

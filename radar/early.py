@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 
 from radar.boards import closing_date, date_id
 from radar.collect import CLOSED, health
-from radar.core import clean, excluded_employer, match, today
+from radar.core import excluded_employer, match, today
 from radar.direct import LOCAL, text
 from radar.employers import INVALID
 from radar.http_client import Client, FetchError
@@ -25,7 +25,7 @@ INDOSAT = "https://careers.ioh.co.id/"
 TERMS = ("Trainee", "Graduate", "Officer Development", "Actuarial", "Aktuaria")
 ROLE = re.compile(
     r"\b(?:management trainee|officer development|bankers? trainee|graduate (?:program\w*|analyst|trainee|development)|actuar\w+|aktuar\w+)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -56,7 +56,7 @@ def job(name, url, title, desc, *, company=None, deadline=None, review=False):
         or re.search(
             r"pendaftaran (?:sudah |telah )?ditutup|lowongan tidak aktif|applications (?:are )?(?:now )?closed",
             desc,
-            re.I,
+            re.IGNORECASE,
         )
         or (deadline and deadline < today().isoformat())
     ):
@@ -91,7 +91,7 @@ def indosat(client, partner):
         raise ValueError
     region = text(link.find_parent("section"))
     end = re.search(r"Apply before (\d{1,2} [A-Za-z]+ 20\d\d)", region)
-    if not end or not re.search(r"Management Trainee Program", region, re.I):
+    if not end or not re.search(r"Management Trainee Program", region, re.IGNORECASE):
         raise ValueError
     due = datetime.strptime(end[1], "%d %B %Y").date()
     if due < today() or "applications are now open" not in region.lower():
@@ -153,13 +153,13 @@ def campus_detail(client, url, title, company, due):
         raise ValueError
     majors = requirements.partition("Jurusan yang dibutuhkan")[2]
     if majors and not re.search(
-        r"\b(?:Matematika|Mathematics|semua jurusan)\b", majors, re.I
+        r"\b(?:Matematika|Mathematics|semua jurusan)\b", majors, re.IGNORECASE
     ):
         return None
     if re.search(
         r"\b(?:dari jurusan engineering|jurusan teknik|hanya untuk mahasiswa ITS)\b",
         requirements,
-        re.I,
+        re.IGNORECASE,
     ):
         return None
     grade = header.select_one("li.time")
@@ -222,20 +222,22 @@ def muf(client):
     for suffix in ("location=head_office", "search=Analyst"):
         soup = read(client, OFFICE + "/lowongan-kerja?" + suffix)
         cards = soup.select('a[href^="' + OFFICE + '/vacancy-detail/"]')
-        if not cards and not re.search("tidak (?:ada|ditemukan)", text(soup), re.I):
+        if not cards and not re.search(
+            "tidak (?:ada|ditemukan)", text(soup), re.IGNORECASE
+        ):
             raise ValueError
         for a in cards:
             title = text(a.select_one("h3"))
             if not re.search(
                 "analyst|management trainee|reporting|officer development|risk",
                 title,
-                re.I,
+                re.IGNORECASE,
             ):
                 continue
             if re.search(
                 r"\bijp\b|manager|supervisor|section head|department head|group head|division head",
                 text(a),
-                re.I,
+                re.IGNORECASE,
             ):
                 continue
             if not re.fullmatch(
@@ -253,7 +255,7 @@ def muf_detail(client, url, title):
     if re.search(
         r"\b(?:section head|department head|manager|supervisor|internal only)\b",
         text(header.parent),
-        re.I,
+        re.IGNORECASE,
     ):
         return None
     apply = url.replace("/vacancy-detail/", "/vacancy-apply/")

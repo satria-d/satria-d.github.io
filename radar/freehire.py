@@ -142,8 +142,8 @@ def listing(post, *, retain_for_review=False):
     if re.search(
         r"\b(?:program studi|jurusan) (?:teknologi informasi|sistem informasi|teknik informatika|ilmu komputer)\b",
         desc,
-        re.I,
-    ) and not re.search(r"matematika|mathematics|semua jurusan|any major", desc, re.I):
+        re.IGNORECASE,
+    ) and not re.search(r"matematika|mathematics|semua jurusan|any major", desc, re.IGNORECASE):
         return None
     deadline = closing_date(desc)
     if deadline and deadline < today().isoformat():

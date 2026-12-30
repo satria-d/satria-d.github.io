@@ -7,19 +7,19 @@ No passwords, historical data, provider keys, or raw job output are necessary.
 
 import json
 import logging
-from pathlib import Path
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 logging.disable(logging.CRITICAL)
 ROOT = Path(__file__).resolve().parents[1]
 replay = len(sys.argv) == 2 and sys.argv[1] == "--offline"
 sys.path.insert(0, str(Path.cwd() if replay else ROOT))
 
-from radar import freehire, feeds
-from radar.http_client import Body, Client, FetchError
+from radar import feeds, freehire
 from radar.core import merge, now, valid_job
+from radar.http_client import Body, Client, FetchError
 from sync_jobs import coverage
 
 
@@ -97,7 +97,9 @@ def main():
             return feeds.syndication.search(rss_sample)
         if name == feeds.early.IOH:
             return feeds.early.search(name, Sample(), Sample())
-        return feeds.collect_remote(name, [], client=Sample(interval=20 if name == feeds.early.ITS else 6))
+        return feeds.collect_remote(
+            name, [], client=Sample(interval=20 if name == feeds.early.ITS else 6)
+        )
 
     with ThreadPoolExecutor(4) as pool:
         others = {
@@ -161,7 +163,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception:  # noqa: BLE001 - suppress third-party errors containing raw data
         raise SystemExit(
             "Comparison incomplete. Check the baseline revision and source availability."
         ) from None
