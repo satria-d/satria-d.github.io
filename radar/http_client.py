@@ -93,14 +93,8 @@ class Client:
             url,
             **({"json": payload} if payload is not None else {}),
             timeout=(
-                min(
-                    8 if origin(url) in {"careers.its.ac.id", "skha.co.id"} else 5,
-                    remaining,
-                ),
-                min(
-                    25 if origin(url) in {"careers.its.ac.id", "skha.co.id"} else 12,
-                    remaining,
-                ),
+                min(8 if origin(url) == "careers.its.ac.id" else 5, remaining),
+                min(25 if origin(url) == "careers.its.ac.id" else 12, remaining),
             ),
             headers={
                 "User-Agent": AGENT
@@ -215,10 +209,7 @@ class Client:
             if (
                 host == "jobseveryhour.com"
                 or (host == "id.jooble.org" and (retries >= 1 or code == 429))
-                or (
-                    host in {"careers.its.ac.id", "skha.co.id"}
-                    and (retries >= 1 or code == 429)
-                )
+                or (host == "careers.its.ac.id" and (retries >= 1 or code == 429))
                 or retries >= 2
                 or delay > min(8, self.end - time.monotonic())
             ):

@@ -20,7 +20,8 @@ MUF = "Mandiri Utama Finance"
 # runners. Do not schedule another request while access remains unresolved.
 SKHA = "Skha Consulting"
 SKHA_HOME = "https://skha.co.id/join-the-team/"
-SOURCES = (IOH, ITS, SKHA)
+# Skha resets the robots.txt connection on hosted runners. Fixture use only.
+SOURCES = (IOH, ITS)
 CAMPUS = "https://careers.its.ac.id/lowongan"
 OFFICE = "https://future.muf.co.id"
 INDOSAT = "https://careers.ioh.co.id/"
@@ -334,7 +335,9 @@ def skha_detail(client, url, title):
 
 def search(name, client=None, partner=None):
     if client is None:
-        client = Client({ITS: 20, SKHA: 15}.get(name, 6))
+        if name == SKHA:
+            return [], health(0, FetchError("policy"))
+        client = Client(20 if name == ITS else 6)
         if name == ITS:
             client.end += 160
     rows = []

@@ -125,11 +125,11 @@ def main():
     if replay:
         print(json.dumps(report(classify(json.load(sys.stdin)))))
         return
-    from radar import early
+    from radar import syndication
 
     with ThreadPoolExecutor(3) as pool:
         company = pool.submit(offices)
-        portal = pool.submit(early.search, early.SKHA)
+        portal = pool.submit(syndication.search, secondary=True)
         sample = {"index": listings(), "company": company.result()}
     extra, health = portal.result()
     old = subprocess.run(
@@ -151,9 +151,10 @@ def main():
     print("BEFORE", json.dumps(json.loads(old.stdout)))
     print("AFTER", json.dumps(report(new)))
     print("PORTALS", json.dumps(report(new + extra)))
+    print("REFERRALS", health["reviewLinkedIn"], health["reviewJobStreet"])
     print("PROOFS", sum(bool(j.get("datedConfirmation")) for j in new))
     if health["status"] != "ok":
-        raise SystemExit("Incomplete employer collection")
+        raise SystemExit("Incomplete RSS collection")
 
 
 if __name__ == "__main__":

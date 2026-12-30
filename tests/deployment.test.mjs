@@ -196,3 +196,31 @@ test('offline Pages packaging and data commit use only the checked snapshot and 
   assert.notEqual(run('schedule'), 0);
   assert.equal(git('rev-parse', 'origin/simulation'), revision);
 });
+
+test('hourly trigger checks snapshot age without reading data, secrets or unrelated commits', async () => {
+  assert.match(workflow, /cron: '41 \* \* \* \*'/);
+  assert.match(verify, /verify:\n    needs: cadence\n    if: needs.cadence.outputs.due == 'true'/);
+  const code = verify.split('script: |\n')[1].split('\n  verify:')[0];
+  const run = new (Object.getPrototypeOf(async () => {}).constructor)(
+    'github', 'core', 'context', 'Date', code,
+  );
+  const now = Date.parse('2026-12-31T06:00:00Z');
+  async function invoke(eventName, stamp) {
+    let due, calls = 0;
+    const repos = {async listCommits(args) {
+      calls++;
+      assert.deepEqual(args, {sha:'main', path:'web/data.enc.json', per_page:1});
+      return {data:stamp ? [{commit:{committer:{date:stamp}}}] : []};
+    }};
+    await run({rest:{repos}}, {setOutput(k,v) {assert.equal(k, 'due');due=v;}, info(){}},
+      {eventName, repo:{}}, {now:()=>now, parse:Date.parse});
+    assert.equal(calls, eventName === 'schedule' ? 1 : 0);
+    return due;
+  }
+  for (const e of ['push','pull_request','workflow_dispatch']) assert.equal(await invoke(e), 'true');
+  assert.equal(await invoke('schedule','2026-12-31T00:00:01Z'), 'false');
+  assert.equal(await invoke('schedule','2026-12-31T00:00:00Z'), 'true');
+  assert.equal(await invoke('schedule','2026-12-30T15:33:12Z'), 'true');
+  for (const stamp of ['', 'invalid', '2026-12-31T06:01:00Z'])
+    await assert.rejects(invoke('schedule',stamp), /Invalid snapshot/);
+});

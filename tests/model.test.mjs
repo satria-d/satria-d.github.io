@@ -484,3 +484,22 @@ test('company and campus programmes expire on their deadline in WIB and go to re
     assert.equal(normalized([{...row,applicationUnconfirmed:true}],now)[0].review, true);
   }
 });
+
+test('renewed publisher evidence expires separately from the original posting date', () => {
+  const row = {...sample[0], source:'Lokr', datedConfirmation:true, degreeSignal:true,
+    experienceSignal:'graduate', verification:'verified', lastVerified:'2026-11-20',
+    postedAt:'2026-10-01', publisherConfirmedOn:'2026-11-15'};
+  assert.equal(normalized([row],now)[0].review,false);
+  for (const change of [{publisherConfirmedOn:'2026-11-14'}, {publisherConfirmedOn:'2026-11-22'},
+    {degreeSignal:false}, {applicationUnconfirmed:true}, {datedConfirmation:false}, {postedAt:'2025-11-21'}])
+    assert.equal(normalized([{...row,...change}],now)[0].review,true);
+});
+
+test('Deloitte regional aliases only collapse the same graduate track in the same city', () => {
+  const job = {...sample[0], title:'SR&T - Amplify Program',company:'Deloitte',source:'Deloitte',location:'Jakarta',url:'https://example.org/a'};
+  const copy = {...job, company:'Deloitte Southeast Asia',source:'Lokr',url:'https://example.org/b'};
+  assert.equal(normalized([job,copy],now).length,1);
+  assert.equal(normalized([job,{...copy,source:'Deloitte'}],now).length,2);
+  assert.equal(normalized([job,{...copy,title:'T&T - Amplify Program'}],now).length,2);
+  assert.equal(normalized([job,{...copy,location:'Bandung'}],now).length,2);
+});

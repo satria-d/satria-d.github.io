@@ -884,8 +884,12 @@ export function card(j) {
   }
   if (sourcesOf(j).includes('Jobs Every Hour'))
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
+  if (j.source === 'ButuhKerja.ID' && /^https:\/\/www\.butuhkerja\.id\/jobs\/[1-9][0-9]{1,10}\/$/.test(j.articleUrl))
+    article.append(safeLink(j.articleUrl, 'Ringkasan ButuhKerja.ID · status lamaran belum terverifikasi'));
   if (j.source === 'Info Loker Banten' && /^https:\/\/infolokerbanten\.com\/[a-z0-9-]+\/?$/.test(j.articleUrl))
     article.append(safeLink(j.articleUrl, 'Baca ringkasan Info Loker Banten · tautan JobStreet belum diperiksa'));
+  if (j.source === 'Lokr' && j.datedConfirmation === true && !j.review && !j.closed)
+    article.append(el('small', 'Lokr melaporkan pengecekan di situs perusahaan pada ' + j.publisherConfirmedOn + '. Tanggal terbit tetap mengikuti iklan awal.', 'verification'));
   if (j.source === 'ITS Career Center' && j.campusLogin)
     article.append(el('small', 'Iklan publik dari ITS. Portal meminta akun pelamar. Periksa akses dan syarat program sebelum mendaftar.', 'verification'));
   if (j.source === 'Indosat Ooredoo Hutchison')

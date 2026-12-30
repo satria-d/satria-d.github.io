@@ -125,14 +125,20 @@ try {
     Number.isSafeInteger(row?.[k]) && row[k] >= 0 ? [[k, row[k]]] : []));
   const source = data.sources.find(s => s.source === 'Jooble Indonesia');
   const jooble = source?.cooldown ? undefined : source;
+  const priority = ['Aktuaria', 'Graduate Programs', 'MT / ODP'];
   console.log('SYNC_COUNTS ' + JSON.stringify({
     ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
-      'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview']),
+      'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview', 'newGraduateGroups']),
+    previousReview: stats(data.coverage?.previousReview, ['reported','reconstructed','reobserved','nowEligible','talentPool','publisherClosed','applicationUnconfirmed','staleListing','ageOrMissingDate']),
+    newGraduates: stats(data.coverage?.newGraduates, priority),
+    newByCategory: stats(data.coverage?.newByCategory, priority),
+    explicitGraduates: stats(data.coverage?.explicitGraduates, priority),
+    lokrMathGraduates: stats(data.coverage?.mathGraduates, priority),
     categories: stats(data.coverage?.categories, ['Aktuaria','Asuransi','Underwriting','Graduate Programs','MT / ODP','Risk & Kredit','Perbankan','Data & BI','Consulting & Advisory']),
-    ...Object.fromEntries(['ITS Career Center','Indosat Ooredoo Hutchison','Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Bank Sinarmas','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
+    ...Object.fromEntries(['ButuhKerja.ID','Lokr','Deloitte','ITS Career Center','Indosat Ooredoo Hutchison','Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Bank Sinarmas','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
       const info = data.sources.find(s => s.source === name);
       return [name, !info || info.cooldown ? {} : {
-        ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'publisherIds', 'rechecked', 'withdrawn']),
+        ...stats(info, ['reviewLinkedIn','reviewJobStreet','proofChecks','confirmed','estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'publisherIds', 'rechecked', 'withdrawn']),
         publishers: stats(info.viaPublisher, ['JobStreet', 'LinkedIn']),
       }];
     })),

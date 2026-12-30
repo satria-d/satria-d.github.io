@@ -329,6 +329,15 @@ def coverage(updates, statuses, old):
             newUrls=len(urls - known),
             exclusive=sum(owners == {info.get("source")} for owners in groups.values()),
         )
+    graduates = {
+        uid: row
+        for uid, row in representatives.items()
+        if row.get("experienceSignal") == "graduate"
+        and row.get("verification") == "verified"
+    }
+    new_graduates = {
+        uid: row for uid, row in graduates.items() if uid not in historical
+    }
     return {
         "attempted": len(attempted),
         "configured": len(automatic),
@@ -342,18 +351,13 @@ def coverage(updates, statuses, old):
         "newByCategory": categories(
             {k: row for k, row in representatives.items() if k not in historical}
         ),
-        "explicitGraduates": categories(
-            {
-                k: row
-                for k, row in representatives.items()
-                if row.get("experienceSignal") == "graduate"
-                and row.get("verification") == "verified"
-            }
-        ),
+        "explicitGraduates": categories(graduates),
+        "newGraduateGroups": len(new_graduates),
+        "newGraduates": categories(new_graduates),
         "mathGraduates": categories(
             {
-                k: row
-                for k, row in representatives.items()
+                key(row): row
+                for row in active
                 if row.get("experienceSignal") == "graduate"
                 and row.get("verification") == "verified"
                 and row.get("degreeSignal") is True

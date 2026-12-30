@@ -108,6 +108,9 @@ function needsReview(j, now) {
   }
   if (direct) return !recent(j.lastVerified, 7);
   if (j.lastVerified && !recent(j.lastVerified, 7)) return true;
+  if (j.source === 'Lokr' && j.datedConfirmation === true && j.degreeSignal === true &&
+      j.verification === 'verified' && j.experienceSignal === 'graduate' &&
+      recent(calendarDay(j.publisherConfirmedOn), 6) && recent(j.postedAt, 90)) return false;
   if (j.source === 'Info Loker Banten') return !recent(j.postedAt, 14);
   if (j.source === 'Jooble Indonesia') return !recent(j.updatedOn, 14);
   if (j.source === 'Freehire' && !recent(j.publisherSeen, 7)) return true;
@@ -179,6 +182,8 @@ export function normalized(jobs, now = new Date()) {
         .replace(/^pt /, '')
         .replace(/(?: (?:persero|tbk|ltd|limited))+$/, '')
         .replace(/^bank central asia$/, 'bca') || j.company;
+    if (company === 'deloitte southeast asia' && identityPart(j.title).includes('amplify program'))
+      company = 'deloitte';
     let region = identityPart(j.location)
       .replace(/^indonesia kota tidak disebut$/, 'indonesia')
       .replace(/ (?:indonesia|id)$/, '')
