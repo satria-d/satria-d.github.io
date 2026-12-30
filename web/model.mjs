@@ -97,10 +97,10 @@ function sameRegion(place, region) {
     );
   return place.toLowerCase().includes(region.toLowerCase());
 }
-const indexes = new Set(['Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
+const indexes = new Set(['Info Loker Banten', 'Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
 function needsReview(j, now) {
-  if (j.talentPool || j.staleListing || j.publisherClosed) return true;
-  const direct = ['FLIN', 'KPMG'].includes(j.source);
+  if (j.applicationUnconfirmed || j.talentPool || j.staleListing || j.publisherClosed) return true;
+  const direct = ['FLIN', 'KPMG', 'Bank Sinarmas', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
   if (!direct && !indexes.has(j.source)) return false;
   function recent(value, limit) {
     const age = daysAgo(text(value), now);
@@ -108,6 +108,7 @@ function needsReview(j, now) {
   }
   if (direct) return !recent(j.lastVerified, 7);
   if (j.lastVerified && !recent(j.lastVerified, 7)) return true;
+  if (j.source === 'Info Loker Banten') return !recent(j.postedAt, 14);
   if (j.source === 'Jooble Indonesia') return !recent(j.updatedOn, 14);
   if (j.source === 'Freehire' && !recent(j.publisherSeen, 7)) return true;
   if (j.source === 'YubHub') return true;
@@ -116,7 +117,7 @@ function needsReview(j, now) {
 // Keep stricter requirements from undated details, but never import the
 // eligibility of a withdrawn, stale, or expired cross-post into a live one.
 function obsoleteCopy(j) {
-  return j.review && (j.publisherClosed || j.talentPool || j.staleListing ||
+  return j.review && (j.applicationUnconfirmed || j.publisherClosed || j.talentPool || j.staleListing ||
     j.postedAt || j.lastVerified);
 }
 export function normalized(jobs, now = new Date()) {
@@ -151,7 +152,7 @@ export function normalized(jobs, now = new Date()) {
     }
     // Reclassify legacy programmes in memory without rewriting archived data.
     if (['MT / ODP','Aktuaria','Perbankan','Risk & Kredit','Asuransi'].includes(j.category)
-        && /\b(?:gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b/i.test(identityPart(j.title)))
+        && /\b(?:young maybanker program|gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b/i.test(identityPart(j.title)))
       j.category = 'Graduate Programs';
     j.updatedOn = calendarDay(raw.updatedOn);
     j.postedAt = calendarDay(raw.postedAt);

@@ -37,9 +37,10 @@ def canonical(url):
         or any(c.isspace() for c in url)
     ):
         raise ValueError("HTTPS required")
-    # Jooble returns the same id under /jdp and /desc with per-query tracking.
+    # Different Jooble routes may refer to the same ad. Keep the original
+    # validated URL in the record, use the numeric ID only for identity.
     if u.hostname == "id.jooble.org":
-        found = re.fullmatch(r"/(?:jdp|desc)/(-?[0-9]{1,24})/?", u.path)
+        found = re.fullmatch(r"/(?:jdp|desc|away)/(-?[0-9]{1,24})/?", u.path)
         if found:
             return "https://id.jooble.org/desc/" + found[1]
     ignored = {
@@ -121,10 +122,10 @@ DURATION = re.compile(
     r"\b(" + "|".join(NUMBERS) + r")(?=\s*\+?\s*(?:years?|yrs?|tahun)\b)"
 )
 GRADUATE = re.compile(
-    r"\b(?:amplify program(?:me)?|gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
+    r"\b(?:young maybanker program|amplify program(?:me)?|gdp|graduate (?:trainees?|training|analysts?|associates?|scheme|banker|talent|rotational|accelerated|development|program(?:me)?s?|(?:banking|bank|finance|risk|insurance|consulting|actuarial|management|leadership) (?:development )?(?:program(?:me)?s?|analysts?|trainees?))|(?:banking|global) graduate|management associate program(?:me)?s?|future talent|the complete banker)\b"
 )
 ADVISORY = re.compile(
-    r"\b(?:m a transaction diligence|business transformation (?:intern|analyst|associate)|(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
+    r"\b(?:m a transaction diligence|consulting project officer|business transformation (?:intern|analyst|associate)|(?:business|management|financial|finance|risk|strategy|data|deals?|valuation|banking|insurance|analytics) (?:consulting|consultant|advisory)|(?:consulting|advisory|strategy) (?:intern|analyst|associate|consultant)|(?:junior|associate) consultant|konsultan (?:bisnis|keuangan|manajemen))\b"
 )
 PROGRAM = re.compile(
     GRADUATE.pattern
@@ -169,7 +170,7 @@ def finance_category(title, description=""):
     ):
         return "Aktuaria"
     if re.search(
-        r"\b(?:insurance (?:analyst|operations?|placement|technical|claims?|broking)|analis asuransi|claims? analyst|reasuransi|reinsurance|broking analyst|broker asuransi|general insurance|claim analyst|analis klaim|staf klaim)\b",
+        r"\b(?:insurance (?:analyst|operations?|placement|technical|claims?|broking)|analis asuransi|(?:treaty|facultative) reinsurer|claims? analyst|reasuransi|reinsurance|broking analyst|broker asuransi|general insurance|claim analyst|analis klaim|staf klaim)\b",
         title,
     ):
         return "Asuransi"
@@ -216,7 +217,7 @@ def function_title(title):
     return re.sub(r"^sr\s*&\s*t\b", "srt", clean(title).lower())
 
 
-def match(title, description, location):
+def match(title, description, location, *, allow_review=False):
     title = function_title(title)
     description = clean(description).replace("\u200b", " ")
     title, description, location = (
@@ -403,10 +404,23 @@ def match(title, description, location):
         r"\b(?:credit analyst program|relationship officer program|junior|jr|intern(?:ship)?|apprentice(?:ship)?|pemagangan|magang|trainee|fresh graduate)\b",
         title,
     )
-    if not (entry or program or junior or exp):
+    # A role with unspecified tenure may only be retained in the review queue.
+    relevant_unknown = (
+        allow_review
+        and title == "data analyst"
+        and re.search(r"\b(?:matematika|mathematics)\b", description)
+        and "sql" in description
+        and "excel" in description
+    )
+    if not (entry or program or junior or exp or relevant_unknown):
         return None
     finance = finance_category(title, description)
-    if GRADUATE.search(title):
+    if (
+        re.search(r"\bprogram magang bersama pt a j central asia raya\b", title)
+        and "aktuaria" in description
+    ):
+        category = "Asuransi"
+    elif GRADUATE.search(title):
         category = "Graduate Programs"
     elif program and finance != "Aktuaria":
         category = "MT / ODP"
@@ -432,6 +446,13 @@ def match(title, description, location):
     ) and re.search(
         r"dashboard|data analy|data science|sql|visualisation|visualization",
         description,
+    ):
+        category = "Data & BI"
+    elif (
+        re.fullmatch(r"(?:market |quantitative )?research intern", title)
+        and "market research" in description
+        and "data cleaning" in description
+        and re.search(r"tabulation|quantitative|data analys", description)
     ):
         category = "Data & BI"
     elif ADVISORY.search(title) or (
@@ -502,6 +523,7 @@ def match(title, description, location):
         )
         or re.search(
             r"\b(?:final.year (?:undergraduate )?students?|final semester|mahasiswa tingkat akhir) (?:\([^)]{1,65}\) )?(?:or|atau) (?:fresh[ -]*grad(?:uate)?s?|recent graduates?|lulusan baru)\b"
+            r"|\b(?:fresh graduates? atau memiliki pengalaman kerja (?:max|maksimal) [12] tahun|lulusan baru atau mahasiswa tingkat akhir|fresh graduates? or penultimate.year undergraduate students)\b"
             r"|\b(?:usia maksimal untuk lulusan baru|you are a fresh graduate|fresh graduate minimum bachelor|welcome for fresh graduate|fresh graduates? from any major|newly graduates? to join)\b",
             description,
         )

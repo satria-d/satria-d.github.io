@@ -10,12 +10,14 @@ from defusedxml import ElementTree
 
 from radar import (
     consulting,
+    direct,
     employers,
     finance_feeds,
     flin,
     freehire,
     indonesia,
     published,
+    syndication,
     talentics,
 )
 from radar.collect import collect_feed, health
@@ -50,6 +52,8 @@ REMOTE = (
     consulting.MARSH,
     freehire.NAME,
     flin.NAME,
+    *direct.SCHEDULED,
+    syndication.NAME,
     *indonesia.ENDPOINTS,
 )
 
@@ -195,6 +199,10 @@ def rss_row(name, item):
 
 
 def collect_remote(name, old, rotation=0, *, client=None):
+    if name == syndication.NAME:
+        return syndication.search(client)
+    if name in direct.PAGES:
+        return direct.search(name, client)
     if name == flin.NAME:
         return flin.search(client)
     if name == freehire.NAME:

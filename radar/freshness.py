@@ -5,12 +5,25 @@ from datetime import timedelta
 from radar.core import sourced_date, today
 
 INDEXES = frozenset(
-    {"Jooble Indonesia", "Freehire", "YubHub", "Lokr", "Fungsi.id", "Jobs Every Hour"}
+    {
+        "Info Loker Banten",
+        "Jooble Indonesia",
+        "Freehire",
+        "YubHub",
+        "Lokr",
+        "Fungsi.id",
+        "Jobs Every Hour",
+    }
 )
 
 
 def needs_review(job):
-    if job.get("staleListing") or job.get("talentPool") or job.get("publisherClosed"):
+    if (
+        job.get("applicationUnconfirmed")
+        or job.get("staleListing")
+        or job.get("talentPool")
+        or job.get("publisherClosed")
+    ):
         return True
     source = job.get("source")
     if source not in INDEXES:
@@ -24,6 +37,8 @@ def needs_review(job):
             and (day - timedelta(days=limit)).isoformat() <= parsed <= day.isoformat()
         )
 
+    if source == "Info Loker Banten":
+        return not recent(job.get("postedAt"), 14)
     if source == "Jooble Indonesia":
         return not recent(job.get("updatedOn"), 14)
     if source == "Freehire" and not recent(job.get("publisherSeen"), 7):
