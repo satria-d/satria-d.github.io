@@ -56,7 +56,7 @@ def listing_id_for(url, api_id=None):
     if host != "id.jooble.org":
         regional = host.endswith(".jooble.org") or host == "jooble.org"
         raise InvalidLink("region" if regional else "external")
-    # The regional API also returns attributed outbound links. Authenticate
+    # The regional API also returns attributed outbound links. Cross-check
     # the path against the separate ID, never resolve a redirect server-side.
     if path.startswith("/away/"):
         match_id = re.fullmatch(r"/away/(-?[1-9][0-9]{0,18})/?", path)
@@ -70,15 +70,34 @@ def listing_id_for(url, api_id=None):
         ):
             raise InvalidLink("redirect")
         if parts.query:
-            fields = parts.query.split("&")
-            if len(fields) > 16 or any(
-                not re.fullmatch(
-                    r"(?:ckey|rgn|pos|p|page|sid|age|relb|brelb|scr|elckey|from)=[a-zA-Z0-9_-]{1,160}",
-                    field,
-                )
-                for field in fields
-            ) or len({field.split("=")[0] for field in fields}) != len(fields):
-                raise InvalidLink("redirect")
+            seen = set()
+            for token in parts.query.split("&"):
+                name, _, value = token.partition("=")
+                # Keep the attribution intact. No URL, free-form destination,
+                # escaped delimiters or ambiguous duplicate parameters.
+                if name in seen:
+                    raise InvalidLink("redirect")
+                seen.add(name)
+                if name == "ckey":
+                    pattern = r"(?:[a-zA-Z0-9_+-]|%20){1,120}"
+                elif name in ("scr", "bscr"):
+                    pattern = r"-?[0-9]{1,20}(?:\.[0-9]{1,24})?(?:[Ee][+-]?[0-9]{1,3})?"
+                elif name in (
+                    "p",
+                    "pos",
+                    "rgn",
+                    "cid",
+                    "jobAge",
+                    "relb",
+                    "brelb",
+                    "aq",
+                    "elckey",
+                ):
+                    pattern = r"-?[0-9]{1,24}"
+                else:
+                    raise InvalidLink("redirect")
+                if not re.fullmatch(pattern, value):
+                    raise InvalidLink("redirect")
         return match_id[1]
     match_id = re.fullmatch(r"/(?:desc|jdp)/(-?[0-9]{1,24})/?", path)
     if not match_id:

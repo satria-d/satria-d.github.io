@@ -1,4 +1,4 @@
-name: Jooble matched sample validation
+name: Validate regional attribution on matched sample
 on:
   push:
     branches: ['work/radar-graduate-recovery']
@@ -7,14 +7,14 @@ permissions:
   contents: read
 jobs:
   count:
-    if: github.run_attempt == 1 && github.event.before == '6f40af83a7f6e0a4c9f57ec2d47a5add27e5b196' && github.repository == 'satria-d/satria-d.github.io'
+    if: github.run_attempt == 1 && github.event.before == 'ab737f1184a0b355647b616bbc6ee34b2d5dd46a' && github.repository == 'satria-d/satria-d.github.io'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 6f40af83a7f6e0a4c9f57ec2d47a5add27e5b196
+          ref: ${{ github.sha }}
           sparse-checkout: |
             radar
             requirements.txt
@@ -38,7 +38,7 @@ jobs:
           key = os.environ.pop('JOOBLE_ID_KEY', '')
           if not key:
               raise SystemExit("Missing configuration")
-          if __import__('datetime').date.today().isoformat() != '2026-12-29':
+          if __import__('datetime').date.today().isoformat() != '2026-12-30':
               raise SystemExit("Expired diagnostic")
           count = Counter()
           original = j.listing
@@ -58,8 +58,12 @@ jobs:
                       count['strict_id'] += int(bool(re.fullmatch(r'/away/-?[1-9][0-9]{0,18}/?',parts.path)))
                       for param in parts.query.split('&'):
                           name,_,value = param.partition('=')
-                          if name in ('ckey','rgn','pos','p','page','sid','age','relb','brelb','scr','elckey','from','utm_source','utm_campaign','utm_medium','searchId','sessionId','jobId','source','id','token','q','url','redirect','aid','cid','tid','job','ref','trk','api','apiKey','key','userId','region','utm_content','utm_term','type','test','search','rank','partner','r','bid','v','clickId','cpc','jobKey','c','lang','mainSearchResultPage','s'):
+                          if name in ('ckey','rgn','pos','p','page','sid','age','relb','brelb','scr','elckey','from','utm_source','utm_campaign','utm_medium','searchId','sessionId','jobId','source','id','token','q','url','redirect','aid','cid','tid','job','ref','trk','api','apiKey','key','userId','region','utm_content','utm_term','type','test','search','rank','partner','jobAge','bscr','aq','r','bid','v','clickId','cpc','jobKey','c','lang','mainSearchResultPage','s'):
                               count['param_'+name]+=1
+                              if name in ('p','pos','rgn','cid','jobAge','relb','brelb','aq','elckey'):
+                                  count['non_numeric_'+name] += int(not re.fullmatch(r'-?[0-9]{1,24}',value))
+                              if name == 'ckey':
+                                  count['ckey_invalid'] += int(not re.fullmatch(r'(?:[a-zA-Z0-9_+-]|%20){1,120}',value))
                           else:
                               count['others']+=1
                           count['alnum']+=int(bool(re.fullmatch('[a-zA-Z0-9_-]{1,160}',value)))
