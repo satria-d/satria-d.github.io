@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   paired:
-    if: github.event.before == 'd7165a1b82c7862784f66fb21577dda822ab4919' && github.run_attempt == 1
+    if: github.event.before == 'fb218ed7aa950c8e143592ffd1a7359f3dcd1148' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

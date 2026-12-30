@@ -209,6 +209,7 @@ class Client:
             if (
                 host == "jobseveryhour.com"
                 or (host == "id.jooble.org" and (retries >= 1 or code == 429))
+                or (host == "careers.its.ac.id" and (retries >= 1 or code == 429))
                 or retries >= 2
                 or delay > min(8, self.end - time.monotonic())
             ):

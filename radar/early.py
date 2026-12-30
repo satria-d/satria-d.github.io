@@ -134,15 +134,11 @@ def campus_detail(client, url, title, company, due):
         or text(page.select_one("h5.company-name")) != company
     ):
         raise ValueError
-    expiry = (
-        next(
-            text(li.select_one("span"))
-            for li in page.select(".job-overview li")
-            if "Tanggal Berakhir" in text(li)
-        )
-        if page.select_one(".job-overview")
-        else ""
-    )
+    (expiry,) = [
+        text(li.select_one("span"))
+        for li in page.select(".job-overview li")
+        if "Tanggal Berakhir" in text(li)
+    ]
     if not due or date_id(expiry) != due:
         raise ValueError
     if not any(
@@ -218,7 +214,7 @@ def campus(client):
                 continue
             seen.add(target)
             yield target, title, company, due
-            if len(seen) >= 8:
+            if len(seen) >= 6:
                 return
 
 
@@ -279,9 +275,9 @@ def muf_detail(client, url, title):
 
 def search(name, client=None, partner=None):
     if client is None:
-        client = Client(6)
+        client = Client(20 if name == ITS else 6)
         if name == ITS:
-            client.end += 100
+            client.end += 160
     rows = []
     seen = set()
     issue = None
@@ -298,9 +294,15 @@ def search(name, client=None, partner=None):
                 row = detail(client, *args)
                 if row:
                     rows.append(row)
-            except (*INVALID, StopIteration):
+            except FetchError as error:
+                if error.code not in (404, 410) or error.wait:
+                    raise
+                # A vanished link is specific to one listing. It cannot
+                # close an archived role or silence the rest of the host.
+                issue = error
+            except INVALID:
                 issue = FetchError("parse_error")
-            if len(seen) >= 8:
+            if len(seen) >= 6:
                 break
     except FetchError as err:
         issue = err

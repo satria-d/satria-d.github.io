@@ -97,7 +97,7 @@ def main():
             return feeds.syndication.search(rss_sample)
         if name == feeds.early.IOH:
             return feeds.early.search(name, Sample(), Sample())
-        return feeds.collect_remote(name, [], client=Sample())
+        return feeds.collect_remote(name, [], client=Sample(interval=20 if name == feeds.early.ITS else 6))
 
     with ThreadPoolExecutor(4) as pool:
         others = {

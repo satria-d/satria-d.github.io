@@ -202,7 +202,7 @@ def rss_row(name, item):
 
 def collect_remote(name, old, rotation=0, *, client=None):
     if name in early.SOURCES:
-        return early.search(name,client)
+        return early.search(name, client)
     if name == syndication.NAME:
         return syndication.search(client)
     if name in direct.PAGES:
