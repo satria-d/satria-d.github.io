@@ -7,14 +7,39 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: '23 */6 * * *'
+    # Cheap eligibility checks only. Delayed ticks cannot start duplicate collections.
+    - cron: '17,47 * * * *'
 permissions:
   contents: read
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('radar-test-{0}', github.event.number) || 'radar-pages' }}
   cancel-in-progress: false
 jobs:
+  cadence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      due: ${{ steps.clock.outputs.result }}
+    steps:
+      - name: Check age of the latest encrypted snapshot
+        id: clock
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            if (context.eventName !== 'schedule') return true;
+            const {data: head} = await github.rest.repos.getBranch({...context.repo, branch: 'main'});
+            if (head.commit.sha !== context.sha) return false;
+            const {data: commits} = await github.rest.repos.listCommits({
+              ...context.repo, sha: context.sha, path: 'web/data.enc.json', per_page: 1
+            });
+            if (!commits.length) return true;
+            const age = Date.now() - Date.parse(commits[0].commit.committer.date);
+            if (!Number.isFinite(age) || age < 0) throw Error('Invalid snapshot timestamp');
+            core.info('Snapshot age in minutes = ' + Math.floor(age / 60000));
+            return age >= 6 * 3600000;
   verify:
+    needs: cadence
+    if: needs.cadence.outputs.due == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

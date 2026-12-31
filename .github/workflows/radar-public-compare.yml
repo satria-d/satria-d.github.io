@@ -1,0 +1,50 @@
+name: Check public recruitment portals
+on:
+  push:
+    branches: [work/radar-scheduled-coverage]
+    paths: ['.github/workflows/radar-public-compare.yml']
+permissions:
+  contents: read
+jobs:
+  paired:
+    if: github.event.before == '2d225a124836e21de13c1c0976eeeea049e85074' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            radar
+            scripts
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: |
+          python - <<'PY'
+          from radar.http_client import Client,FetchError
+          from bs4 import BeautifulSoup
+          import re,concurrent.futures
+          targets={
+              'ITB':'https://karir.itb.ac.id/vacancy',
+              'BCAFinance':'https://bcafinance.co.id/karir/lowongan',
+              'OpenNash':'https://jobs.opennash.com/api/search?q=actuarial&country=ID&active_only=true&observed_only=true&fresh_only=true&limit=50',
+              'UOB':'https://careers.uobgroup.com/search/?q=&locationsearch=Jakarta',
+              'LPKIA':'https://cdc.lpkia.ac.id/job',
+              'Trisakti':'https://pusatkarir.trisakti.ac.id/lowongan',
+              'Mitra':'https://www.mitrare.co.id/career',
+              'Forvis':'https://careers-asia.forvismazars.com/jobs/',
+          }
+          def probe(name):
+              try:
+                  r=Client(6).for_feed(targets[name])
+                  if name=='OpenNash':
+                      print(name,len(r.json()['results']))
+                      return
+                  soup=BeautifulSoup(r.text,'html.parser')
+                  print(name,len(r.text),len(soup.select('a[href]')),len(soup.select('a[href*="/vacancy/job/"]')),len(soup.select('input[name="keyword"]')),len(re.findall('actuar|trainee|graduate|development program',soup.get_text(' ',strip=True),re.I)))
+              except FetchError as e: print(name,e.state,e.code,e.stage)
+              except Exception: print(name,'unrecognized')
+          with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(probe,targets))
+          PY

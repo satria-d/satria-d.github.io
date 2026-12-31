@@ -196,3 +196,33 @@ test('offline Pages packaging and data commit use only the checked snapshot and 
   assert.notEqual(run('schedule'), 0);
   assert.equal(git('rev-parse', 'origin/simulation'), revision);
 });
+
+test('scheduled ticks use committed snapshot age and skip stale revisions', async () => {
+  assert.match(verify, /cron: '17,47 \* \* \* \*'/);
+  assert.match(verify, /needs: cadence\s+if: needs.cadence.outputs.due == 'true'/);
+  const code = verify.split('script: |')[1].split('\n  verify:')[0];
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  const due = new AsyncFunction('github', 'context', 'Date', 'core', code);
+  const now = Date.parse('2026-12-31T02:30:00Z');
+  const clock = { now: () => now, parse: Date.parse };
+  const context = { eventName: 'schedule', sha: 'head' };
+  const repos = { getBranch: async () => ({ data: { commit: { sha: 'head' } } }) };
+  const check = () => due({ rest: { repos } }, context, clock, { info() {} });
+  for (const eventName of ['push', 'pull_request', 'workflow_dispatch']) {
+    assert.equal(await due(null, { eventName }), true);
+  }
+  context.sha = 'superseded';
+  assert.equal(await check(), false);
+  context.sha = 'head';
+  repos.listCommits = async () => ({ data: [] });
+  assert.equal(await check(), true);
+  for (const age of [0, 21599999, 21600000, 86000000, -1, NaN]) {
+    repos.listCommits = async args => {
+      assert.deepEqual(args, { sha: 'head', path: 'web/data.enc.json', per_page: 1 });
+      const date = isNaN(age) ? 'broken' : new Date(now - age).toISOString();
+      return { data: [{ commit: { committer: { date } } }] };
+    };
+    if (!(age >= 0)) await assert.rejects(check(), /Invalid snapshot/);
+    else assert.equal(await check(), age >= 21600000);
+  }
+});
