@@ -900,7 +900,7 @@ export function card(j) {
     typeof url === 'string' && url.startsWith('https://id.jooble.org/away/')))
     article.append(el('small', 'Jooble akan mengalihkan ke situs lain. Tujuan akhir belum diperiksa.', 'verification'));
   if (j.review)
-    article.append(el('small', j.source === 'Lamar Langsung' ? 'Ringkasan sudah lebih dari 14 hari. Periksa apakah lamaran masih dibuka di JobStreet.' : j.applicationUnconfirmed
+    article.append(el('small', j.requirementsUnconfirmed ? 'Cek jurusan dan pengalaman yang diterima pada pengumuman resmi.' : j.source === 'Lamar Langsung' ? 'Ringkasan sudah lebih dari 14 hari. Periksa apakah lamaran masih dibuka di JobStreet.' : j.applicationUnconfirmed
       ? (j.source === 'Info Loker Banten' ? 'Lama pengalaman belum jelas. Periksa iklan aslinya.' : 'Program tercantum di portal perusahaan. Pembukaan pendaftaran belum terkonfirmasi.')
       : j.talentPool
       ? 'Perusahaan menampung lamaran untuk peluang mendatang. Belum ada kepastian rekrutmen aktif.'

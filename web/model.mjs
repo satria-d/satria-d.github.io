@@ -99,8 +99,8 @@ function sameRegion(place, region) {
 }
 const indexes = new Set(['Lamar Langsung', 'Info Loker Banten', 'Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
 function needsReview(j, now) {
-  if (j.applicationUnconfirmed || j.talentPool || j.staleListing || j.publisherClosed) return true;
-  const direct = ['Mandiri Tunas Finance', 'Mandiri Utama Finance', 'ITS Career Center', 'Indosat Ooredoo Hutchison', 'FLIN', 'KPMG', 'Bank Sinarmas', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
+  if (j.requirementsUnconfirmed || j.applicationUnconfirmed || j.talentPool || j.staleListing || j.publisherClosed) return true;
+  const direct = ['BSI · Karier', 'BRI · Karier', 'BPJS Kesehatan · Karier', 'BRI Finance · Karier', 'BFI Finance Jabar · Karier', 'Mandiri Tunas Finance', 'Mandiri Utama Finance', 'ITS Career Center', 'Indosat Ooredoo Hutchison', 'FLIN', 'KPMG', 'Bank Sinarmas', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
   if (!direct && !indexes.has(j.source)) return false;
   function recent(value, limit) {
     const age = daysAgo(text(value), now);
@@ -118,7 +118,7 @@ function needsReview(j, now) {
 // Keep stricter requirements from undated details, but never import the
 // eligibility of a withdrawn, stale, or expired cross-post into a live one.
 function obsoleteCopy(j) {
-  return j.review && (j.applicationUnconfirmed || j.publisherClosed || j.talentPool || j.staleListing ||
+  return j.review && (j.requirementsUnconfirmed || j.applicationUnconfirmed || j.publisherClosed || j.talentPool || j.staleListing ||
     j.postedAt || j.lastVerified);
 }
 export function normalized(jobs, now = new Date()) {

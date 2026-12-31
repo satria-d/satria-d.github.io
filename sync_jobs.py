@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from radar import alerts, employers, freehire, indonesia, jooble
+from radar import alerts, employers, freehire, indonesia, jooble, talentics
 from radar.collect import BOARDS, MANUAL, collect_feed, collect_source, health
 from radar.core import (
     excluded_employer,
@@ -94,7 +94,7 @@ def collect_one(
             rotation = (last + 1) % 4 if type(last) is int and 0 <= last < 4 else 0
             jobs, info = jooble.search(jooble_key, rotation)
         elif name in REMOTE:
-            if name in employers.WORKABLE:
+            if name in employers.WORKABLE or name in talentics.TENANTS:
                 jobs, info = collect_remote(name, old, client=client)
             elif name in indonesia.ENDPOINTS:
                 last = prior.get("rotation")
@@ -266,6 +266,12 @@ def coverage(updates, statuses, old):
         "activeUrls": len(unique),
         "newUrls": len(unique.keys() - known),
         "estimatedUnique": len(groups),
+        "withoutLokr": sum(bool(owners - {indonesia.LOKR}) for owners in groups.values()),
+        "newMathGraduates": len({
+            key(j) for j in active
+            if j.get("verification") == "verified" and j.get("degreeSignal")
+            and j.get("experienceSignal") == "graduate"
+        } - historical),
         "pendingReview": len(pending),
         "newGroups": len(groups.keys() - historical),
         "categories": categories(representatives),
@@ -322,8 +328,9 @@ def gather(
     lever = [(company + " · Karier", (slug, company)) for slug, company in LEVER]
     # Start the long queues early. Every queue has its own host and rate limit.
     workable = [(name, None) for name in employers.WORKABLE]
+    banking = [(name, None) for name in talentics.TENANTS]
     tasks = [
-        (name, None) for name in reversed(REMOTE) if name not in employers.WORKABLE
+        (name, None) for name in reversed(REMOTE) if name not in employers.WORKABLE and name not in talentics.TENANTS
     ]
     if alert_credentials:
         tasks.append((alerts.NAME, None))
@@ -398,8 +405,9 @@ def gather(
     with ThreadPoolExecutor(max_workers=6) as pool:
         shared = pool.submit(same_host, lever, 1)
         widget = pool.submit(same_host, workable, 4)
+        boards = pool.submit(same_host, banking, 6)
         other = list(pool.map(collect, tasks))
-        results = shared.result() + widget.result() + other
+        results = shared.result() + widget.result() + boards.result() + other
     return results
 
 

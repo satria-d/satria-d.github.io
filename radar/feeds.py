@@ -43,7 +43,7 @@ JOBICY = "https://jobicy.com/api/jobs"
 REMOTE = (
     employers.ALLIANZ,
     *employers.WORKABLE,
-    talentics.NAME,
+    *talentics.TENANTS,
     "StraitsX · Karier",
     *RSS,
     "Jobicy",
@@ -224,8 +224,8 @@ def collect_remote(name, old, rotation=0, *, client=None):
         return employers.allianz()
     if name in employers.WORKABLE:
         return employers.workable(name, client or Client(4))
-    if name == talentics.NAME:
-        return talentics.search()
+    if name in talentics.TENANTS:
+        return talentics.search(name, client)
     if name == "StraitsX · Karier":
         return collect_feed("straitsx", "StraitsX", True)
     if name in indonesia.ENDPOINTS:

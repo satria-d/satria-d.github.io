@@ -20,7 +20,8 @@ INDEXES = frozenset(
 
 def needs_review(job):
     if (
-        job.get("applicationUnconfirmed")
+        job.get("requirementsUnconfirmed")
+        or job.get("applicationUnconfirmed")
         or job.get("staleListing")
         or job.get("talentPool")
         or job.get("publisherClosed")

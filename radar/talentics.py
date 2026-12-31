@@ -1,4 +1,4 @@
-"""Read only public postings embedded in the approved employer's career page."""
+"""Read public postings embedded on each employer’s own Talentics page."""
 
 import json
 import re
@@ -13,10 +13,32 @@ NAME = "Bank Mandiri · Karier"
 BOARD = "https://jobs.talentics.id/pt-bank-mandiri-persero-tbk"
 
 
-def public_rows(html):
+TENANTS = {
+    NAME: ("Bank Mandiri", BOARD),
+    "BRI · Karier": (
+        "Bank Rakyat Indonesia",
+        "https://jobs.talentics.id/bank-rakyat-indonesia-4273",
+    ),
+    "BSI · Karier": (
+        "Bank Syariah Indonesia",
+        "https://jobs.talentics.id/pt-bank-syariah-indonesia-tbk",
+    ),
+    "BPJS Kesehatan · Karier": (
+        "BPJS Kesehatan",
+        "https://jobs.talentics.id/bpjs-kesehatan-9757",
+    ),
+    "BRI Finance · Karier": ("BRI Finance", "https://jobs.talentics.id/bri-finance"),
+    "BFI Finance Jabar · Karier": (
+        "BFI Finance",
+        "https://jobs.talentics.id/bfi-finance-region-jawa-barat",
+    ),
+}
+
+
+def public_rows(html, board=BOARD):
     soup = BeautifulSoup(html, "html.parser")
     canonical = soup.select_one('link[rel="canonical"]')
-    if not canonical or canonical.get("href", "").rstrip("/") != BOARD:
+    if not canonical or canonical.get("href", "").rstrip("/") != board:
         raise ValueError
     for tag in soup.select("script:not([src])"):
         marker = re.search(r"(?m)^\s*jobs:\s*(?=\{)", tag.string or "")
@@ -29,7 +51,8 @@ def public_rows(html):
     raise ValueError
 
 
-def vacancy(row):
+def vacancy(row, name=NAME):
+    company, board = TENANTS[name]
     if (
         row["published"] != 1
         or row["closed"] != 0
@@ -63,10 +86,48 @@ def vacancy(row):
         raise ValueError
     fit = match(title, desc, loc)
     if fit:
+        degree = bool(
+            re.search(
+                r"\b(?:matematika|mathematics|semua jurusan|segala jurusan|all majors|any major)\b",
+                desc,
+                re.I,
+            )
+        )
+        # Keep specialist streams with missing eligibility in the review queue.
+        extra = {}
+        if name != NAME:
+            if fit["category"] not in {
+                "Aktuaria",
+                "Graduate Programs",
+                "MT / ODP",
+                "Risk & Kredit",
+                "Perbankan",
+                "Asuransi",
+                "Underwriting",
+                "Data & BI",
+            }:
+                return None
+            if (
+                len(loc) > 400
+                or not posted
+                or not due
+                or re.search(
+                    r"\b(?:sales|penagihan|marketing|collection agent|relationship manager)\b",
+                    title,
+                    re.I,
+                )
+            ):
+                return None
+            extra = dict(
+                requirementsUnconfirmed=not degree
+                or fit["experienceSignal"] == "title_only"
+            )
         return dict(
-            url=BOARD + "/" + row["slug"],
-            company="Bank Mandiri",
-            source=NAME,
+            url=board + "/" + row["slug"],
+            company=company,
+            source=name,
+            degreeSignal=degree,
+            **extra,
             title=title,
             location=loc,
             postedAt=posted,
@@ -78,14 +139,15 @@ def vacancy(row):
         )
 
 
-def search():
-    client = Client(4)
-    entries = public_rows(client.for_feed(BOARD).text)
+def search(name=NAME, client=None):
+    client = client or Client(4)
+    _, board = TENANTS[name]
+    entries = public_rows(client.for_feed(board).text, board)
     jobs = []
     issue = None
     for entry in entries:
         try:
-            job = vacancy(entry)
+            job = vacancy(entry, name)
             if job:
                 jobs.append(job)
         except (KeyError, TypeError, ValueError, AttributeError):

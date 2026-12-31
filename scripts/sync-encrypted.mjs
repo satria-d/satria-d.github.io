@@ -127,12 +127,12 @@ try {
   const jooble = source?.cooldown ? undefined : source;
   console.log('SYNC_COUNTS ' + JSON.stringify({
     ...stats(data.coverage, ['attempted', 'successful', 'activeUrls', 'estimatedUnique',
-      'newGroups', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview']),
+      'newGroups', 'withoutLokr', 'newMathGraduates', 'overlap', 'uniqueRecent', 'graduateSignals', 'pendingReview']),
     categories: stats(data.coverage?.categories, ['Aktuaria','Asuransi','Underwriting','Graduate Programs','MT / ODP','Risk & Kredit','Perbankan','Data & BI','Consulting & Advisory']),
-    ...Object.fromEntries(['ITS Career Center','Indosat Ooredoo Hutchison','Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Bank Sinarmas','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
+    ...Object.fromEntries(['Lokr','Mandiri Tunas Finance','Lamar Langsung','BRI · Karier','BSI · Karier','BRI Finance · Karier','BFI Finance Jabar · Karier','BPJS Kesehatan · Karier','ITS Career Center','Indosat Ooredoo Hutchison','Info Loker Banten','PFI Mega Life','MSIG Indonesia','RWI Consulting','Atlas Reinsurance Broker','Bank Sinarmas','CAR Life Insurance','Freehire', 'FLIN', 'KPMG', 'WTW · Karier', 'Marsh · Karier'].map(name => {
       const info = data.sources.find(s => s.source === name);
       return [name, !info || info.cooldown ? {} : {
-        ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'publisherIds', 'rechecked', 'withdrawn']),
+        ...stats(info, ['estimatedUnique', 'exclusive', 'checked', 'completedQueries', 'invalidRows', 'invalidDetails', 'confirmed', 'publisherIds', 'rechecked', 'withdrawn']),
         publishers: stats(info.viaPublisher, ['JobStreet', 'LinkedIn']),
       }];
     })),

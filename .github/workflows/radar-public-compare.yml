@@ -1,4 +1,4 @@
-name: Compare public feeds on identical responses
+name: Validate the public banking boards
 on:
   push:
     branches: [work/radar-scheduled-coverage]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   paired:
-    if: github.event.before == '11416feb8724fb47220870006331196c6da721ae' && github.run_attempt == 1
+    if: github.event.before == '014cffa053fd44146744c81b2e9d357e0ccc42b4' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -21,11 +21,16 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          ref: 2d225a124836e21de13c1c0976eeeea049e85074
-          path: previous
-          sparse-checkout: |
-            radar
-      - run: python -u scripts/compare-public.py previous
+      - run: |
+          python - <<'PY'
+          from radar import talentics
+          from radar.http_client import Client
+          from sync_jobs import collect_one, coverage, now
+          client = Client(6)
+          for name in talentics.TENANTS:
+              rows, info = collect_one((name,None), [], 0, {}, now(), client=client)
+              report = coverage(rows, [], [])
+              print(name, info["status"],info.get("http"),info["checked"],report["estimatedUnique"],report["pendingReview"])
+              if info["status"] != "ok":
+                  raise SystemExit("Board unavailable")
+          PY
