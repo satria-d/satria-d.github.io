@@ -19,7 +19,8 @@ replay = len(sys.argv) == 2 and sys.argv[1] == "--offline"
 sys.path.insert(0, str(Path.cwd() if replay else ROOT))
 
 from radar import feeds, freehire, indonesia
-from radar.core import merge, now, valid_job
+from radar.core import merge, now, valid_job, grouping_key
+from radar.freshness import needs_review
 from radar.http_client import Body, Client, FetchError
 from sync_jobs import coverage
 
@@ -47,11 +48,24 @@ def measure(rows):
     merged = merge([], rows, now())
     assert len(merge(merged, rows, now())) == len(merged)
     result = coverage(rows, [], [])
+    key = grouping_key([], rows)
+    result["graduateMath"] = len(
+        {
+            key(j)
+            for j in rows
+            if j.get("degreeSignal")
+            and j.get("experienceSignal") == "graduate"
+            and not needs_review(j)
+            and j.get("verification") == "verified"
+            and not j.get("closed")
+        }
+    )
     return {
         k: result[k]
         for k in (
             "estimatedUnique",
             "activeUrls",
+            "graduateMath",
             "overlap",
             "categories",
             "uniqueExperience",
@@ -82,12 +96,17 @@ def main():
         def replay_call(tool, **params):
             expected, arguments, response = next(calls)
             assert (tool, params) == (expected, arguments)
+            if response is None:
+                raise FetchError("parse_error")
             return response
 
         with patch.object(indonesia, "Published") as api:
             api.return_value.read.side_effect = replay_call
             lokr, status = indonesia.search(indonesia.LOKR)
-            assert status["status"] == "ok" and next(calls, None) is None
+            assert next(calls, None) is None
+            assert [
+                status[k] for k in ("checked", "completedQueries", "status")
+            ] == data["control"]
 
         def compare():
             rows, info = freehire.search(sample)
@@ -106,14 +125,33 @@ def main():
     rss_sample = Sample()
 
     calls = []
+    rejects = {}
+    detail = indonesia.detail
+
+    def trace(*args):
+        try:
+            return detail(*args)
+        except indonesia.INVALID as err:
+            tb = err.__traceback__
+            while tb.tb_next:
+                tb = tb.tb_next
+            line = tb.tb_lineno
+            rejects[line] = rejects.get(line, 0) + 1
+            raise
 
     class Capture(indonesia.Published):
         def read(self, tool, **arguments):
-            result = super().read(tool, **arguments)
+            try:
+                result = super().read(tool, **arguments)
+            except FetchError as err:
+                calls.append((tool, arguments, None))
+                raise
             calls.append((tool, arguments, result))
             return result
 
-    with ThreadPoolExecutor(5) as pool, patch.object(indonesia, "Published", Capture):
+    with ThreadPoolExecutor(5) as pool, patch.object(
+        indonesia, "Published", Capture
+    ), patch.object(indonesia, "detail", trace):
         others = {
             feeds.syndication.NAME: pool.submit(feeds.syndication.search, rss_sample),
             feeds.partners.MTF: pool.submit(feeds.partners.mtf),
@@ -131,6 +169,8 @@ def main():
                     "checked",
                     "completedQueries",
                     "confirmed",
+                    "invalidRows",
+                    "invalidDetails",
                     "rechecked",
                     "status",
                     "http",
@@ -138,7 +178,10 @@ def main():
             }
         ),
     )
-    if status["status"] != "ok":
+    print("REJECTED_DETAIL_LINES", json.dumps(rejects))
+    if status["status"] not in ("ok", "parse_error") or status[
+        "completedQueries"
+    ] != len(indonesia.QUERIES):
         raise SystemExit("Incomplete Lokr sample.")
     old = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--offline"],
@@ -148,6 +191,9 @@ def main():
                 "entries": sample.entries,
                 "rss": rss_sample.entries,
                 "calls": calls,
+                "control": [
+                    status[k] for k in ("checked", "completedQueries", "status")
+                ],
                 "queries": freehire.QUERIES,
             }
         ),

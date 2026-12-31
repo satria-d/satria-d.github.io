@@ -273,6 +273,7 @@ def confirm_pending(client, found):
 
 def search(name, rotation=0, old=()):
     rechecked = confirmed = 0
+    invalid_rows = invalid_details = 0
     known = {
         (j.get("url"), j.get("title"), j.get("company"))
         for j in old
@@ -429,6 +430,7 @@ def search(name, rotation=0, old=()):
                                 candidates[url] = row
                                 pending[url] = (priority, index, row)
                     except INVALID:
+                        invalid_rows += 1
                         problem = FetchError("parse_error")
             end = (
                 limit
@@ -465,6 +467,7 @@ def search(name, rotation=0, old=()):
                                 )
                             )
                 except INVALID:
+                    invalid_details += 1
                     problem = FetchError("parse_error")
                 except FetchError as err:
                     if err.state != "parse_error" and (
@@ -472,7 +475,20 @@ def search(name, rotation=0, old=()):
                     ):
                         raise
                     problem = err
-        if name == LOKR and not problem:
+        # One rejected record does not invalidate another posting. Never
+        # retry a host after a refusal, server delay or failed search.
+        if (
+            name == LOKR
+            and completed == len(queries)
+            and (
+                not problem
+                or (
+                    problem.state == "parse_error"
+                    and not problem.wait
+                    and not problem.code
+                )
+            )
+        ):
             rechecked, confirmed = confirm_pending(client, found)
     except FetchError as err:
         problem = err
@@ -481,6 +497,8 @@ def search(name, rotation=0, old=()):
     return found, {
         **health(checked, problem),
         "discovered": len(candidates),
+        "invalidRows": invalid_rows,
+        "invalidDetails": invalid_details,
         "rechecked": rechecked,
         "confirmed": confirmed,
         "completedQueries": completed,
