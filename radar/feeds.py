@@ -17,6 +17,7 @@ from radar import (
     flin,
     freehire,
     indonesia,
+    partners,
     published,
     syndication,
     talentics,
@@ -55,6 +56,8 @@ REMOTE = (
     flin.NAME,
     *direct.SCHEDULED,
     *early.SOURCES,
+    partners.MTF,
+    partners.LAMAR,
     syndication.NAME,
     *indonesia.ENDPOINTS,
 )
@@ -201,6 +204,10 @@ def rss_row(name, item):
 
 
 def collect_remote(name, old, rotation=0, *, client=None):
+    if name == partners.MTF:
+        return partners.mtf(client)
+    if name == partners.LAMAR:
+        return partners.lamar(client)
     if name in early.SOURCES:
         return early.search(name, client)
     if name == syndication.NAME:

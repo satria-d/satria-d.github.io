@@ -540,7 +540,7 @@ function setup() {
         );
       if (!s.cooldown && s.source === 'Kalibrr' && Number.isSafeInteger(s.enriched))
         info.append(el('small', s.enriched + ' ringkasan dengan deskripsi dari halaman daftar'));
-      if (!s.cooldown && ['Jooble Indonesia', 'Freehire', 'Info Loker Banten'].includes(s.source)) {
+      if (!s.cooldown && ['Jooble Indonesia', 'Freehire', 'Lamar Langsung', 'Info Loker Banten'].includes(s.source)) {
         for (const board of ['JobStreet', 'LinkedIn', 'Kalibrr']) {
           const count = s.viaPublisher?.[board];
           if (Number.isSafeInteger(count) && count > 0)
@@ -886,6 +886,10 @@ export function card(j) {
     article.append(safeLink('https://jobseveryhour.com/', 'Jobs Every Hour'));
   if (j.source === 'Info Loker Banten' && /^https:\/\/infolokerbanten\.com\/[a-z0-9-]+\/?$/.test(j.articleUrl))
     article.append(safeLink(j.articleUrl, 'Baca ringkasan Info Loker Banten · tautan JobStreet belum diperiksa'));
+  if (j.source === 'Lamar Langsung' && /^https:\/\/lamarlangsung\.com\/[a-z0-9-]+\/?$/.test(j.articleUrl))
+    article.append(safeLink(j.articleUrl, 'Baca ringkasan Lamar Langsung · tautan JobStreet belum diperiksa'));
+  if (j.source === 'Lokr' && /^\d{4}-\d{2}-\d{2}$/.test(j.employerCheckedOn))
+    article.append(el('small', 'Menurut Lokr, lowongan aktif di situs perusahaan pada ' + date(j.employerCheckedOn), 'verification'));
   if (j.source === 'ITS Career Center' && j.campusLogin)
     article.append(el('small', 'Iklan publik dari ITS. Portal meminta akun pelamar. Periksa akses dan syarat program sebelum mendaftar.', 'verification'));
   if (j.source === 'Indosat Ooredoo Hutchison')
@@ -896,7 +900,7 @@ export function card(j) {
     typeof url === 'string' && url.startsWith('https://id.jooble.org/away/')))
     article.append(el('small', 'Jooble akan mengalihkan ke situs lain. Tujuan akhir belum diperiksa.', 'verification'));
   if (j.review)
-    article.append(el('small', j.applicationUnconfirmed
+    article.append(el('small', j.source === 'Lamar Langsung' ? 'Ringkasan sudah lebih dari 14 hari. Periksa apakah lamaran masih dibuka di JobStreet.' : j.applicationUnconfirmed
       ? (j.source === 'Info Loker Banten' ? 'Lama pengalaman belum jelas. Periksa iklan aslinya.' : 'Program tercantum di portal perusahaan. Pembukaan pendaftaran belum terkonfirmasi.')
       : j.talentPool
       ? 'Perusahaan menampung lamaran untuk peluang mendatang. Belum ada kepastian rekrutmen aktif.'

@@ -523,7 +523,7 @@ def match(title, description, location, *, allow_review=False):
     graduate = bool(
         graduating
         or re.search(
-            r"\bfresh graduates? (?:dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
+            r"\bfresh graduates? (?:lulusan s1(?:/s2)? (?:dari semua jurusan|atau maksimal [12] tahun pengalaman kerja)|dengan gelar sarjana|or early-career professionals with up to [12] years? of work experience)\b"
             r"|\bindividuals who are completing or have recently completed a bachelor.s degree\b",
             description,
         )

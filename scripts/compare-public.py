@@ -11,13 +11,14 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 logging.disable(logging.CRITICAL)
 ROOT = Path(__file__).resolve().parents[1]
 replay = len(sys.argv) == 2 and sys.argv[1] == "--offline"
 sys.path.insert(0, str(Path.cwd() if replay else ROOT))
 
-from radar import feeds, freehire
+from radar import feeds, freehire, indonesia
 from radar.core import merge, now, valid_job
 from radar.http_client import Body, Client, FetchError
 from sync_jobs import coverage
@@ -76,10 +77,22 @@ def main():
         rss, rss_status = feeds.syndication.search(Sample(data["rss"]))
         assert rss_status["status"] == "ok"
 
+        calls = iter(data["calls"])
+
+        def replay_call(tool, **params):
+            expected, arguments, response = next(calls)
+            assert (tool, params) == (expected, arguments)
+            return response
+
+        with patch.object(indonesia, "Published") as api:
+            api.return_value.read.side_effect = replay_call
+            lokr, status = indonesia.search(indonesia.LOKR)
+            assert status["status"] == "ok" and next(calls, None) is None
+
         def compare():
             rows, info = freehire.search(sample)
             assert info["status"] == "ok"
-            return report(rows + rss, info)
+            return report(rows + rss + lokr, info)
 
         original = compare()
         freehire.QUERIES = tuple(map(tuple, data["queries"]))
@@ -92,21 +105,41 @@ def main():
 
     rss_sample = Sample()
 
-    def collect(name):
-        if name == feeds.syndication.NAME:
-            return feeds.syndication.search(rss_sample)
-        if name == feeds.early.IOH:
-            return feeds.early.search(name, Sample(), Sample())
-        return feeds.collect_remote(
-            name, [], client=Sample(interval=20 if name == feeds.early.ITS else 6)
-        )
+    calls = []
 
-    with ThreadPoolExecutor(4) as pool:
+    class Capture(indonesia.Published):
+        def read(self, tool, **arguments):
+            result = super().read(tool, **arguments)
+            calls.append((tool, arguments, result))
+            return result
+
+    with ThreadPoolExecutor(5) as pool, patch.object(indonesia, "Published", Capture):
         others = {
-            name: pool.submit(collect, name)
-            for name in (*feeds.early.SOURCES, feeds.syndication.NAME)
+            feeds.syndication.NAME: pool.submit(feeds.syndication.search, rss_sample),
+            feeds.partners.MTF: pool.submit(feeds.partners.mtf),
+            feeds.partners.LAMAR: pool.submit(feeds.partners.lamar),
+            indonesia.LOKR: pool.submit(indonesia.search, indonesia.LOKR),
         }
         rows, info = freehire.search(sample)
+    lokr, status = others[indonesia.LOKR].result()
+    print(
+        "LOKR_CHECK",
+        json.dumps(
+            {
+                k: status.get(k)
+                for k in (
+                    "checked",
+                    "completedQueries",
+                    "confirmed",
+                    "rechecked",
+                    "status",
+                    "http",
+                )
+            }
+        ),
+    )
+    if status["status"] != "ok":
+        raise SystemExit("Incomplete Lokr sample.")
     old = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), "--offline"],
         cwd=Path(sys.argv[1]).resolve(),
@@ -114,6 +147,7 @@ def main():
             {
                 "entries": sample.entries,
                 "rss": rss_sample.entries,
+                "calls": calls,
                 "queries": freehire.QUERIES,
             }
         ),
@@ -123,12 +157,12 @@ def main():
     )
     original, baseline = json.loads(old.stdout)
     print("ORIGINAL", json.dumps(original))
-    assert original["queries"] == len(freehire.BASE_QUERIES)
+    assert original["queries"] == len(freehire.PREVIOUS_QUERIES)
     assert baseline["queries"] == info["completedQueries"] == len(freehire.QUERIES)
     assert baseline["checked"] == info["checked"]
     print("BASELINE", json.dumps(baseline))
     rss_rows, _ = others[feeds.syndication.NAME].result()
-    print("MATCHER", json.dumps(report(rows + rss_rows, info)))
+    print("MATCHER", json.dumps(report(rows + rss_rows + lokr, info)))
     full = rows.copy()
     healthy = info["status"] == "ok"
     for name, future in others.items():
@@ -156,6 +190,10 @@ def main():
             ),
         )
     print("WITH_PORTALS", json.dumps(measure(full)))
+    print(
+        "WITHOUT_LOKR",
+        json.dumps(measure([j for j in full if j["source"] != indonesia.LOKR])),
+    )
     if not healthy:
         raise SystemExit("Partial sample. Check per-source counters.")
 

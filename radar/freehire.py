@@ -55,13 +55,14 @@ EXTRA = (
 BASE_QUERIES = tuple((term, None) for term in WIDE) + EXTRA
 # Keep original windows intact. The publisher filter alone misses listings
 # whose titles are indexed under the graduate programme rather than the function.
-QUERIES = BASE_QUERIES + (
+PREVIOUS_QUERIES = BASE_QUERIES + (
     ("actuarial valuation", "fulltext"),
     ("reserving", "fulltext"),
     ("actuarial modelling", "fulltext"),
     ("graduate development", "linkedin"),
     ("pricing", "linkedin"),
 )
+QUERIES = PREVIOUS_QUERIES + (("matematika", "fulltext"),)
 BOARDS = {"linkedin": "LinkedIn", "jobstreet": "JobStreet", "kalibrr": "Kalibrr"}
 FOCUS = re.compile(
     r"\b(?:financial services|bank\w*|risk|analytics|credit|insurance|asuransi|consulting|finance|financing|fintech|multifinance|data analysis|perbankan|kredit|pembiayaan)\b",

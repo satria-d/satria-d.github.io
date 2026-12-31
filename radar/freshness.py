@@ -7,6 +7,7 @@ from radar.core import sourced_date, today
 INDEXES = frozenset(
     {
         "Info Loker Banten",
+        "Lamar Langsung",
         "Jooble Indonesia",
         "Freehire",
         "YubHub",
@@ -37,7 +38,13 @@ def needs_review(job):
             and (day - timedelta(days=limit)).isoformat() <= parsed <= day.isoformat()
         )
 
-    if source == "Info Loker Banten":
+    if (
+        source == "Lokr"
+        and job.get("verification") == "verified"
+        and recent(job.get("employerCheckedOn"), 7)
+    ):
+        return False
+    if source in {"Info Loker Banten", "Lamar Langsung"}:
         return not recent(job.get("postedAt"), 14)
     if source == "Jooble Indonesia":
         return not recent(job.get("updatedOn"), 14)

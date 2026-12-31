@@ -97,10 +97,10 @@ function sameRegion(place, region) {
     );
   return place.toLowerCase().includes(region.toLowerCase());
 }
-const indexes = new Set(['Info Loker Banten', 'Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
+const indexes = new Set(['Lamar Langsung', 'Info Loker Banten', 'Jooble Indonesia', 'Freehire', 'YubHub', 'Lokr', 'Fungsi.id', 'Jobs Every Hour']);
 function needsReview(j, now) {
   if (j.applicationUnconfirmed || j.talentPool || j.staleListing || j.publisherClosed) return true;
-  const direct = ['Mandiri Utama Finance', 'ITS Career Center', 'Indosat Ooredoo Hutchison', 'FLIN', 'KPMG', 'Bank Sinarmas', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
+  const direct = ['Mandiri Tunas Finance', 'Mandiri Utama Finance', 'ITS Career Center', 'Indosat Ooredoo Hutchison', 'FLIN', 'KPMG', 'Bank Sinarmas', 'PFI Mega Life', 'Atlas Reinsurance Broker', 'MSIG Indonesia', 'RWI Consulting', 'CAR Life Insurance'].includes(j.source);
   if (!direct && !indexes.has(j.source)) return false;
   function recent(value, limit) {
     const age = daysAgo(text(value), now);
@@ -108,7 +108,8 @@ function needsReview(j, now) {
   }
   if (direct) return !recent(j.lastVerified, 7);
   if (j.lastVerified && !recent(j.lastVerified, 7)) return true;
-  if (j.source === 'Info Loker Banten') return !recent(j.postedAt, 14);
+  if (j.source === 'Lokr' && j.verification === 'verified' && recent(j.employerCheckedOn, 7)) return false;
+  if (j.source === 'Info Loker Banten' || j.source === 'Lamar Langsung') return !recent(j.postedAt, 14);
   if (j.source === 'Jooble Indonesia') return !recent(j.updatedOn, 14);
   if (j.source === 'Freehire' && !recent(j.publisherSeen, 7)) return true;
   if (j.source === 'YubHub') return true;

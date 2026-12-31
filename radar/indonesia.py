@@ -1,13 +1,16 @@
 """Bounded read-only search on two Indonesian public job services."""
 
+import json
 import re
 import time
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
 from radar.boards import closing_date, date_id
-from radar.collect import health
+from radar.collect import CLOSED, health
+from radar.freshness import needs_review
 from radar.core import (
     ADVISORY,
     DOMESTIC,
@@ -174,7 +177,102 @@ def detail(name, row, data):
         )
 
 
+def confirm_listing(client, row):
+    """Use only the canonical URL returned in this run, never a stored deep link."""
+    url = row["url"]
+    slug = re.fullmatch(
+        r"https://lokr\.id/job-opening/[a-z0-9-]{1,225}-([a-f0-9]{12})", url
+    )
+    if not slug:
+        return False
+    page = client.for_feed(url)
+    soup = BeautifulSoup(page.text, "html.parser")
+    if page.url != url or soup.select_one('link[rel="canonical"]')["href"] != url:
+        raise ValueError
+    (job,) = [
+        job
+        for script in soup.select('script[type="application/ld+json"]')
+        for job in json.loads(script.string).get("@graph", [])
+        if job.get("@type") == "JobPosting"
+    ]
+    address = job["jobLocation"]["address"]
+    if (
+        job["url"] != url
+        or job["identifier"]["value"] != slug[1]
+        or job["title"] != row["title"]
+        or job["hiringOrganization"]["name"] != row["company"]
+        or address["addressCountry"] != "ID"
+        or address["addressLocality"] != row["location"]
+        or sourced_date(job["datePosted"]) != row["postedAt"]
+    ):
+        return False
+    # validThrough can be a rolling index expiry. Never store it as an employer deadline.
+    expiry = datetime.fromisoformat(job["validThrough"])
+    if not expiry.tzinfo or expiry <= datetime.now(UTC):
+        return False
+    description = clean(
+        BeautifulSoup(field(job["description"]), "html.parser").get_text(" ")
+    )
+    fit = match(row["title"], description, row["location"])
+    if (
+        not fit
+        or fit["experienceSignal"] != "graduate"
+        or fit["category"] != row["category"]
+        or not re.search(
+            r"\b(?:mathematics|matematika|any major|all majors|semua jurusan)\b",
+            description,
+            re.I,
+        )
+        or CLOSED.search(description)
+        or (closing_date(description) or today().isoformat()) < today().isoformat()
+    ):
+        return False
+    prefix = (
+        "Terverifikasi masih aktif di situs karier resmi " + row["company"] + " pada "
+    )
+    dates = [
+        date_id(s.removeprefix(prefix))
+        for span in soup.select("span")
+        if (s := clean(span.get_text(" "))).startswith(prefix)
+    ]
+    if (
+        len(dates) != 1
+        or not dates[0]
+        or not max(row["postedAt"], (today() - timedelta(days=7)).isoformat())
+        <= dates[0]
+        <= today().isoformat()
+    ):
+        return False
+    row.update(employerCheckedOn=dates[0], degreeSignal=True)
+    return True
+
+
+def confirm_pending(client, found):
+    checked = confirmed = 0
+    for row in sorted(found, key=lambda j: j.get("category") != "Aktuaria"):
+        if (
+            row.get("publisherClosed")
+            or row.get("category") not in {"Aktuaria", "Graduate Programs", "MT / ODP"}
+            or row.get("experienceSignal") != "graduate"
+            or not row.get("postedAt")
+            or not needs_review(row)
+        ):
+            continue
+        if checked >= 3 or client.end - time.monotonic() < 18:
+            break
+        checked += 1
+        try:
+            confirmed += int(confirm_listing(client, row))
+        except INVALID:
+            continue
+        except FetchError as err:
+            if err.code not in (404, 410) or err.wait:
+                raise
+    return checked, confirmed
+
+
 def search(name, rotation=0, old=()):
+    rechecked = confirmed = 0
     known = {
         (j.get("url"), j.get("title"), j.get("company"))
         for j in old
@@ -374,6 +472,8 @@ def search(name, rotation=0, old=()):
                     ):
                         raise
                     problem = err
+        if name == LOKR and not problem:
+            rechecked, confirmed = confirm_pending(client, found)
     except FetchError as err:
         problem = err
     except INVALID:
@@ -381,6 +481,8 @@ def search(name, rotation=0, old=()):
     return found, {
         **health(checked, problem),
         "discovered": len(candidates),
+        "rechecked": rechecked,
+        "confirmed": confirmed,
         "completedQueries": completed,
         "pendingDetails": len(pending) if completed else 0,
         "rotation": rotation % 4,
